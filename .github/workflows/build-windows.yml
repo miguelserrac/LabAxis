@@ -1,0 +1,197 @@
+name: Windows build
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Resolve version
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $meta = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'labaxis-app').version
+          if ($version -notmatch '^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$') { throw "Versión no válida: $version" }
+          if ($env:TAG -and $env:TAG -ne "v$version") { throw "La etiqueta $env:TAG no es v$version" }
+          foreach ($f in 'CITATION.cff', 'CHANGELOG.md') {
+            if (-not (Select-String -SimpleMatch $version $f -Quiet)) { throw "$f no menciona la versión $version" }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --workspace --locked
+
+      - name: Prepare files
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/LabAxis.exe, target/release/labaxis-mcp.exe, LICENSE, README.md dist
+          Copy-Item assets/licenses.txt dist/LICENCIAS-TERCEROS.txt
+
+      - name: Check executables
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
+          if (-not $dumpbin) { throw 'No se encuentra dumpbin.exe' }
+          foreach ($exe in 'LabAxis.exe', 'labaxis-mcp.exe') {
+            $deps = & $dumpbin /nologo /dependents "dist/$exe"
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin no pudo leer $exe" }
+            if ($deps -match 'VCRUNTIME140') { throw "$exe depende de VCRUNTIME140" }
+          }
+          if (-not (cargo tree -p labaxis-app -e normal -i arboard | Select-String '^arboard')) {
+            throw 'La aplicación no incluye el portapapeles del sistema'
+          }
+          $answer = & dist/labaxis-mcp.exe --version
+          if ($LASTEXITCODE -ne 0 -or $answer -ne "labaxis-mcp $env:VERSION") { throw "Respuesta inesperada: $answer" }
+          if ((Get-Item dist/LabAxis.exe).VersionInfo.ProductName -ne 'LabAxis') { throw 'Faltan los metadatos del ejecutable' }
+
+      # Capturas del README, dibujadas con las tipografías de Windows.
+      - name: Screenshots
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $shots = @(
+            @('labaxis-light', 'acetic_titration'), @('labaxis-dark', 'iron_pourbaix', '--oscuro'),
+            @('labaxis-diagram', 'edta_calcium'), @('labaxis-kinetics', 'arrhenius_fit', '--oscuro'),
+            @('labaxis-english', 'phosphate_buffer', '--en'), @('labaxis-calc', 'hcl_solution'))
+          foreach ($s in $shots) {
+            $a = @('--captura', "ejemplo:$($s[1])", "shots/$($s[0]).png", '--ventana', '1440x900', '--escala', '2') + $s[2..9]
+            $p = Start-Process dist/LabAxis.exe -ArgumentList ($a | Where-Object { $_ }) -PassThru -Wait -RedirectStandardError err.txt
+            if ($p.ExitCode -ne 0) { throw "La captura terminó con código $($p.ExitCode): $(Get-Content err.txt)" }
+            if ((Get-Item "shots/$($s[0]).png").Length -lt 10000) { throw 'La captura está vacía' }
+          }
+
+      - name: Installer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --version=6.4.3 -y --no-progress
+          }
+          & $iscc "/DAppVersion=$env:VERSION" installer/LabAxis.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Portable package and checksums
+        run: |
+          Set-Location dist
+          Compress-Archive -Force -Path LabAxis.exe, labaxis-mcp.exe, LICENSE, LICENCIAS-TERCEROS.txt, README.md -DestinationPath LabAxis-windows-x64-portable.zip
+          $files = 'LabAxis-Setup.exe', 'LabAxis.exe', 'labaxis-mcp.exe', 'LabAxis-windows-x64-portable.zip'
+          $lines = $files | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_ }
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS.txt", ($lines -join "`n") + "`n")
+          Get-Content SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LabAxis-windows-x64
+          if-no-files-found: error
+          path: |
+            dist/LabAxis-Setup.exe
+            dist/LabAxis.exe
+            dist/labaxis-mcp.exe
+            dist/LabAxis-windows-x64-portable.zip
+            dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          if-no-files-found: error
+          path: shots
+
+  # Lo que se publica se prueba en un equipo limpio, sin Rust ni el código compilado.
+  verify:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LabAxis-windows-x64
+          path: dist
+
+      - name: Checksums
+        run: |
+          foreach ($l in Get-Content dist/SHA256SUMS.txt) {
+            $sum, $name = $l -split '  ', 2
+            if ((Get-FileHash "dist/$name" -Algorithm SHA256).Hash -ne $sum) { throw "$name no coincide" }
+          }
+
+      - name: Portable
+        run: |
+          Expand-Archive dist/LabAxis-windows-x64-portable.zip portable
+          ./.github/scripts/smoke.ps1 -Exe portable/LabAxis.exe -Out smoke/portable -Case 'Portable'
+
+      - name: Capture from the command line
+        run: |
+          $project = (Resolve-Path smoke/portable/prueba.labaxis).Path
+          $p = Start-Process portable/LabAxis.exe -ArgumentList '--captura', "`"$project`"", 'captura.png' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "La captura terminó con código $($p.ExitCode)" }
+          if ((Get-Item captura.png).Length -lt 10000) { throw 'La captura está vacía' }
+
+      - name: Installer
+        run: |
+          $dir = "$env:ProgramFiles\LabAxis"
+          $p = Start-Process dist/LabAxis-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "El instalador terminó con código $($p.ExitCode)" }
+          foreach ($f in 'LabAxis.exe', 'labaxis-mcp.exe', 'LICENSE', 'LICENCIAS-TERCEROS.txt', 'README.md') {
+            if (-not (Test-Path "$dir\$f")) { throw "No se ha instalado $f" }
+          }
+          $open = (Get-ItemProperty 'HKLM:\Software\Classes\LabAxis.Project\shell\open\command').'(default)'
+          if ($open -ne "`"$dir\LabAxis.exe`" `"%1`"") { throw "Asociación inesperada: $open" }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\LabAxis.lnk")) { throw 'Falta el acceso directo' }
+          ./.github/scripts/smoke.ps1 -Exe "$dir\LabAxis.exe" -Out smoke/instalado -Case 'Instalado'
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/NORESTART' -PassThru -Wait
+          Start-Sleep 3
+          if (Test-Path "$dir\LabAxis.exe") { throw 'El desinstalador ha dejado el programa' }
+          if (Test-Path 'HKLM:\Software\Classes\LabAxis.Project') { throw 'El desinstalador ha dejado la asociación' }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prueba
+          path: |
+            smoke
+            captura.png
+
+  publish:
+    if: github.event_name == 'release'
+    needs: verify
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LabAxis-windows-x64
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            dist/LabAxis-Setup.exe
+            dist/LabAxis.exe
+            dist/labaxis-mcp.exe
+            dist/LabAxis-windows-x64-portable.zip
+            dist/SHA256SUMS.txt
