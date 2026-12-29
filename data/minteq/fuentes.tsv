@@ -1,0 +1,16 @@
+# Códigos de fuente de la base, según MINTEQA2/PRODEFA2, User Manual Supplement for Version 4.0 (US EPA, 1998, rev. 1999), p. 29-30 y 37-40.
+# https://www.epa.gov/sites/default/files/documents/SUPPLE1.PDF
+codigo	referencia
+NIST46.2	NIST Standard Reference Database 46, Critical Stability Constants of Metal Complexes, versión 2.0
+NIST46.3	NIST Standard Reference Database 46, Critical Stability Constants of Metal Complexes, versión 3.0
+NIST46.4	NIST Standard Reference Database 46, Critical Stability Constants of Metal Complexes, versión 4.0
+SCD2.62	Stability Constants Database (SC-Database), IUPAC y Academic Press, versión 2.62
+SCD3.02	Stability Constants Database (SC-Database), IUPAC y Academic Press, versión 3.02; el paréntesis es la referencia del artículo dentro de esa base
+NIST2.1.1	NIST Chemical Thermodynamics Database, Standard Reference Database 2, versión 1.1
+MTQ3.11	Base de MINTEQA2 versión 3.11: Allison, J. D., Brown, D. S. y Novo-Gradac, K. J. (1991), MINTEQA2/PRODEFA2, Version 3.0 User's Manual, US EPA, EPA/600/3-91/021
+Bard85	Bard, A. J., Parsons, R. y Jordan, J. (eds.) (1985), Standard Potentials in Aqueous Solution, IUPAC, Marcel Dekker, Nueva York
+Ba1987	Beck, M. T. (1987), Critical survey of stability constants of cyano complexes, Pure and Applied Chemistry 59, 1702-1720
+DHa1993	Daskalakis, K. D. y Helz, G. R. (1993), The solubility of sphalerite (ZnS) in sulfidic conditions at 25 °C and 1 atm pressure, Geochimica et Cosmochimica Acta 57, 4923-4931
+Nord90	Nordstrom, D. K. et al. (1990), Revised chemical equilibrium data for major water-mineral reactions and their limitations, en Chemical Modeling in Aqueous Systems II, ACS Symposium Series 416, 398-413
+PNL89	Sehmel, G. A. (1989), Cyanide and Antimony Thermodynamic Database for the Aqueous Species and Solids for the EPA-MINTEQ Geochemical Code, Battelle PNL para US EPA
+LMa1987	El manual de MINTEQA2 v4 usa este código pero no da su referencia completa

@@ -1,0 +1,17 @@
+entry	line	reason
+Dom_a	152	materia orgánica disuelta: la base le asigna carga nula y no tiene composición
+Dom_b	154	materia orgánica disuelta: la base le asigna carga nula y no tiene composición
+Dom_c	156	materia orgánica disuelta: la base le asigna carga nula y no tiene composición
+Hg	417	definición repetida: vale la última
+MnO4-	470	definición repetida: vale la última
+MnO4-2	478	definición repetida: vale la última
+S2-2	2862	reacción sin ajustar: S +1.000 carga +0.000
+S3-2	2871	reacción sin ajustar: S +2.000 carga +0.000
+S4-2	2880	reacción sin ajustar: S +3.000 carga +0.000
+S5-2	2889	reacción sin ajustar: S +4.000 carga +0.000
+S6-2	2898	reacción sin ajustar: S +5.000 carga +0.000
+Cu(S4)2-3	2915	reacción sin ajustar: S +6.000 carga +0.000
+CuS4S5-3	2924	reacción sin ajustar: S +7.000 carga +0.000
+Ag(S4)2-3	2933	reacción sin ajustar: S +6.000 carga +0.000
+AgS4S5-3	2942	reacción sin ajustar: S +7.000 carga +0.000
+Ag(HS)S4-2	2951	reacción sin ajustar: S +3.000 carga +0.000

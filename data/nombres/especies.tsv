@@ -1,0 +1,234 @@
+# Nombres visibles de especies y fases. Sin constantes.
+especie	es	en	formula
+H+	hidrógeno (protón)	hydrogen ion (proton)
+OH-	hidróxido	hydroxide
+e-	electrón	electron
+H2O	agua	water
+O2	oxígeno disuelto	dissolved oxygen
+H2	hidrógeno disuelto	dissolved hydrogen
+CO3-2	carbonato	carbonate
+HCO3-	hidrogenocarbonato (bicarbonato)	hydrogen carbonate (bicarbonate)
+H2CO3	ácido carbónico (CO2 disuelto)	carbonic acid (dissolved CO2)
+SO4-2	sulfato	sulfate
+HSO4-	hidrogenosulfato	hydrogen sulfate
+HS-	hidrogenosulfuro	hydrogen sulfide ion
+S-2	sulfuro	sulfide
+H2S	sulfuro de hidrógeno	hydrogen sulfide
+NO3-	nitrato	nitrate
+NO2-	nitrito	nitrite
+NH4+	amonio	ammonium
+NH3	amoniaco	ammonia
+PO4-3	fosfato	phosphate
+HPO4-2	hidrogenofosfato	hydrogen phosphate
+H2PO4-	dihidrogenofosfato	dihydrogen phosphate
+H3PO4	ácido fosfórico	phosphoric acid
+F-	fluoruro	fluoride
+HF	ácido fluorhídrico	hydrofluoric acid
+Cl-	cloruro	chloride
+Br-	bromuro	bromide
+I-	yoduro	iodide
+H3BO3	ácido bórico	boric acid
+H2BO3-	borato	borate
+H4SiO4	ácido silícico (sílice disuelta)	silicic acid (dissolved silica)
+H3AsO3	ácido arsenioso	arsenious acid
+H3AsO4	ácido arsénico	arsenic acid
+CrO4-2	cromato	chromate
+HCrO4-	hidrogenocromato	hydrogen chromate
+Cr2O7-2	dicromato	dichromate
+MnO4-	permanganato	permanganate
+MnO4-2	manganato	manganate
+MoO4-2	molibdato	molybdate
+SeO4-2	selenato	selenate
+HSeO3-	hidrogenoselenito	hydrogen selenite
+HSe-	hidrogenoseleniuro	hydrogen selenide ion
+VO2+	dioxovanadio(V)	dioxovanadium(V)
+VO+2	vanadilo	vanadyl
+UO2+2	uranilo	uranyl
+Na+	sodio	sodium
+K+	potasio	potassium
+Li+	litio	lithium
+Mg+2	magnesio	magnesium
+Ca+2	calcio	calcium
+Sr+2	estroncio	strontium
+Ba+2	bario	barium
+Be+2	berilio	beryllium
+Al+3	aluminio	aluminium
+Fe+2	hierro(II)	iron(II)
+Fe+3	hierro(III)	iron(III)
+Mn+2	manganeso(II)	manganese(II)
+Mn+3	manganeso(III)	manganese(III)
+Cu+	cobre(I)	copper(I)
+Cu+2	cobre(II)	copper(II)
+Zn+2	cinc	zinc
+Cd+2	cadmio	cadmium
+Pb+2	plomo(II)	lead(II)
+Ni+2	níquel(II)	nickel(II)
+Co+2	cobalto(II)	cobalt(II)
+Co+3	cobalto(III)	cobalt(III)
+Ag+	plata	silver
+Hg	mercurio disuelto	dissolved mercury
+Hg2+2	mercurio(I)	mercury(I)
+Hg+2	mercurio(II)	mercury(II)
+Hg(OH)2	hidróxido de mercurio(II) disuelto	dissolved mercury(II) hydroxide
+Cr+2	cromo(II)	chromium(II)
+Cr+3	cromo(III)	chromium(III)
+Cr(OH)2+	dihidroxocromo(III)	dihydroxochromium(III)
+Sn+2	estaño(II)	tin(II)
+Sn(OH)2	hidróxido de estaño(II) disuelto	dissolved tin(II) hydroxide
+Sn(OH)6-2	hexahidroxoestannato(IV)	hexahydroxostannate(IV)
+Sb(OH)3	hidróxido de antimonio(III) disuelto	dissolved antimony(III) hydroxide
+Sb(OH)6-	hexahidroxoantimoniato(V)	hexahydroxoantimonate(V)
+Tl+	talio(I)	thallium(I)
+Tl(OH)3	hidróxido de talio(III) disuelto	dissolved thallium(III) hydroxide
+U+3	uranio(III)	uranium(III)
+U+4	uranio(IV)	uranium(IV)
+UO2+	dioxouranio(V)	dioxouranium(V)
+V+2	vanadio(II)	vanadium(II)
+V+3	vanadio(III)	vanadium(III)
+HCyanide	ácido cianhídrico	hydrogen cyanide
+H(Acetate)	ácido acético	acetic acid	CH3COOH
+H(Formate)	ácido fórmico	formic acid	HCOOH
+H(Propionate)	ácido propiónico	propionic acid	C2H5COOH
+H(Butyrate)	ácido butírico	butyric acid	C3H7COOH
+H(Benzoate)	ácido benzoico	benzoic acid	C6H5COOH
+H3(Citrate)	ácido cítrico	citric acid
+H2(Citrate)-	dihidrogenocitrato	dihydrogen citrate
+H(Citrate)-2	hidrogenocitrato	hydrogen citrate
+H2(Tartarate)	ácido tartárico	tartaric acid
+H2(Salicylate)	ácido salicílico	salicylic acid
+H2(Phthalate)	ácido ftálico	phthalic acid
+H(Phthalate)-	hidrogenoftalato	hydrogen phthalate
+H2(Glycine)+	glicinio	glycinium
+H(Glycine)	glicina	glycine
+H(Ethylenediamine)+	etilendiamonio	ethylenediammonium
+H4(Edta)	ácido etilendiaminotetraacético	ethylenediaminetetraacetic acid
+H(Methylamine)+	metilamonio	methylammonium	CH3NH3+
+H(Dimethylamine)+	dimetilamonio	dimethylammonium	(CH3)2NH2+
+H(Trimethylamine)+	trimetilamonio	trimethylammonium	(CH3)3NH+
+Ag(NH3)2+	diamminaplata(I)	diamminesilver(I)
+Al(OH)4-	aluminato	aluminate
+Zn(OH)4-2	cincato	zincate
+CO2(g)	dióxido de carbono	carbon dioxide
+O2(g)	oxígeno	oxygen
+H2S(g)	sulfuro de hidrógeno	hydrogen sulfide
+CH4(g)	metano	methane
+Hg(g)	vapor de mercurio	mercury vapour
+Sulfur	azufre	sulfur
+Calcite	calcita	calcite
+Aragonite	aragonito	aragonite
+Dolomite(ordered)	dolomita ordenada	ordered dolomite
+Dolomite(disordered)	dolomita desordenada	disordered dolomite
+Magnesite	magnesita	magnesite
+Siderite	siderita	siderite
+Rhodochrosite	rodocrosita	rhodochrosite
+Smithsonite	smithsonita	smithsonite
+Otavite	otavita	otavite
+Cerussite	cerusita	cerussite
+Strontianite	estroncianita	strontianite
+Witherite	witherita	witherite
+Malachite	malaquita	malachite
+Azurite	azurita	azurite
+Gypsum	yeso	gypsum
+Anhydrite	anhidrita	anhydrite
+Barite	barita	barite
+Celestite	celestina	celestite
+Anglesite	anglesita	anglesite
+Epsomite	epsomita	epsomite
+Mirabilite	mirabilita	mirabilite
+Thenardite	thenardita	thenardite
+Melanterite	melanterita	melanterite
+Chalcanthite	calcantita	chalcanthite
+Halite	halita (sal común)	halite (common salt)
+Fluorite	fluorita	fluorite
+Cerargyrite	cloruro de plata (cerargirita)	silver chloride (cerargyrite)
+Bromyrite	bromuro de plata (bromargirita)	silver bromide (bromargyrite)
+Iodyrite	yoduro de plata (yodargirita)	silver iodide (iodargyrite)
+Calomel	calomelanos	calomel
+Cotunnite	cotunnita	cotunnite
+Nantokite	nantokita	nantokite
+PbI2	yoduro de plomo(II)	lead(II) iodide
+Ag2CrO4	cromato de plata	silver chromate
+BaCrO4	cromato de bario	barium chromate
+PbCrO4	cromato de plomo(II)	lead(II) chromate
+AgCyanide	cianuro de plata	silver cyanide
+Portlandite	portlandita (hidróxido de calcio)	portlandite (calcium hydroxide)
+Lime	cal viva	lime
+Brucite	brucita (hidróxido de magnesio)	brucite (magnesium hydroxide)
+Mg(OH)2(active)	hidróxido de magnesio activo	active magnesium hydroxide
+Periclase	periclasa	periclase
+Gibbsite	gibbsita	gibbsite
+Al(OH)3(am)	hidróxido de aluminio amorfo	amorphous aluminium hydroxide
+Boehmite	boehmita	boehmite
+Diaspore	diásporo	diaspore
+Ferrihydrite	ferrihidrita	ferrihydrite
+Goethite	goethita	goethite
+Lepidocrocite	lepidocrocita	lepidocrocite
+Hematite	hematites	hematite
+Maghemite	maghemita	maghemite
+Magnetite	magnetita	magnetite
+Fe(OH)2	hidróxido de hierro(II)	iron(II) hydroxide
+Fe3(OH)8	hidróxido de hierro(II,III)	iron(II,III) hydroxide
+Pyrochroite	pirocroíta (hidróxido de manganeso(II))	pyrochroite (manganese(II) hydroxide)
+Manganite	manganita	manganite
+Hausmannite	hausmannita	hausmannite
+Pyrolusite	pirolusita	pyrolusite
+Birnessite	birnesita	birnessite
+Cuprite	cuprita	cuprite
+Tenorite	tenorita	tenorite
+Cu(OH)2	hidróxido de cobre(II)	copper(II) hydroxide
+Zincite	cincita	zincite
+Zn(OH)2	hidróxido de cinc	zinc hydroxide
+Zn(OH)2(am)	hidróxido de cinc amorfo	amorphous zinc hydroxide
+Zn(OH)2(epsilon)	hidróxido de cinc épsilon	epsilon zinc hydroxide
+Cd(OH)2	hidróxido de cadmio	cadmium hydroxide
+Ni(OH)2	hidróxido de níquel(II)	nickel(II) hydroxide
+Co(OH)2	hidróxido de cobalto(II)	cobalt(II) hydroxide
+Pb(OH)2	hidróxido de plomo(II)	lead(II) hydroxide
+Litharge	litargirio	litharge
+Massicot	masicote	massicot
+Minium	minio	minium
+Plattnerite	plattnerita	plattnerite
+Quartz	cuarzo	quartz
+Chalcedony	calcedonia	chalcedony
+Cristobalite	cristobalita	cristobalite
+SiO2(am-gel)	sílice amorfa (gel)	amorphous silica (gel)
+SiO2(am-ppt)	sílice amorfa (precipitada)	amorphous silica (precipitated)
+Pyrite	pirita	pyrite
+Mackinawite	mackinawita	mackinawite
+FeS(ppt)	sulfuro de hierro(II) precipitado	precipitated iron(II) sulfide
+Galena	galena	galena
+Sphalerite	esfalerita	sphalerite
+Wurtzite	wurtzita	wurtzite
+Greenockite	greenockita	greenockite
+Cinnabar	cinabrio	cinnabar
+Metacinnabar	metacinabrio	metacinnabar
+Covellite	covellita	covellite
+Chalcocite	calcosina	chalcocite
+Chalcopyrite	calcopirita	chalcopyrite
+Acanthite	acantita	acanthite
+Hydroxylapatite	hidroxiapatito	hydroxylapatite
+CaHPO4:2H2O	brushita	brushite
+CaHPO4	monetita	monetite
+Vivianite	vivianita	vivianite
+Strengite	strengita	strengite
+Kaolinite	caolinita	kaolinite
+Halloysite	haloisita	halloysite
+Cumetal	cobre metálico	copper metal	Cu
+Agmetal	plata metálica	silver metal	Ag
+Znmetal	cinc metálico	zinc metal	Zn
+Pbmetal	plomo metálico	lead metal	Pb
+Hgmetal(l)	mercurio líquido	liquid mercury	Hg
+Snmetal(wht)	estaño blanco	white tin	Sn
+Cdmetal(alpha)	cadmio metálico alfa	alpha cadmium metal	Cd
+Cdmetal(gamma)	cadmio metálico gamma	gamma cadmium metal	Cd
+Crmetal	cromo metálico	chromium metal	Cr
+Tlmetal	talio metálico	thallium metal	Tl
+Sbmetal	antimonio metálico	antimony metal	Sb
+Vmetal	vanadio metálico	vanadium metal	V
+K-Alum	alumbre potásico	potassium alum
+Alunite	alunita	alunite
+K-Jarosite	jarosita	jarosite
+Brochantite	brocantita	brochantite
+Antlerite	antlerita	antlerite
+Uraninite	uraninita	uraninite
+Schoepite	schoepita	schoepite

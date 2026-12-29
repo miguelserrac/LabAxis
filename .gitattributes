@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.iss text eol=crlf
+*.png binary
+*.ico binary
+*.otf binary
+*.ttf binary
+Cargo.lock text -diff
+*.dat -text
+*.csv -text
+Phreeqc_UserRightsNotice.txt -text
+*.tsv text eol=lf
