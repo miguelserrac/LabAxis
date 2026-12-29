@@ -20,6 +20,7 @@ const LIGANDS: &str = include_str!("../../../data/nombres/ligandos.tsv");
 const NAMES: &str = include_str!("../../../data/nombres/especies.tsv");
 const REAGENTS: &str = include_str!("../../../data/nombres/reactivos.tsv");
 const SOURCES: &str = include_str!("../../../data/minteq/fuentes.tsv");
+const INDICATORS: &str = include_str!("../../../data/indicadores/indicadores.tsv");
 /// Aviso de derechos de USGS, tal como se distribuye.
 pub const USGS_NOTICE: &str = include_str!("../../../data/minteq/Phreeqc_UserRightsNotice.txt");
 
@@ -367,6 +368,43 @@ pub struct Reagent {
     pub components: Vec<(&'static str, f64)>,
 }
 
+/// Indicador visual, solo orientativo: no interviene en los cálculos.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Indicator {
+    pub es: &'static str,
+    pub en: &'static str,
+    /// Sigue el potencial, en V, en vez del pH.
+    pub redox: bool,
+    /// Intervalo de viraje; en los redox, los dos extremos son E°.
+    pub range: [f64; 2],
+    /// Condiciones de medida; vacío si la fuente no las da.
+    pub conditions: &'static str,
+    /// Color de la forma ácida o reducida, en español e inglés.
+    pub acid: [&'static str; 2],
+    /// Color de la forma básica u oxidada.
+    pub base: [&'static str; 2],
+}
+
+pub fn indicators() -> &'static [Indicator] {
+    static I: OnceLock<Vec<Indicator>> = OnceLock::new();
+    I.get_or_init(|| {
+        convert::rows(INDICATORS)
+            .map(|r| Indicator {
+                redox: r[0] == "redox",
+                es: r[1],
+                en: r[2],
+                range: [
+                    r[3].parse().unwrap_or(f64::NAN),
+                    r[4].parse().unwrap_or(f64::NAN),
+                ],
+                conditions: r[5],
+                acid: [r[6], r[7]],
+                base: [r[8], r[9]],
+            })
+            .collect()
+    })
+}
+
 pub fn reagents() -> &'static [Reagent] {
     static R: OnceLock<Vec<Reagent>> = OnceLock::new();
     R.get_or_init(|| {
@@ -709,5 +747,14 @@ mod tests {
         assert_eq!(b.search("ácido acético", 5)[0].name, "H(Acetate)");
         assert_eq!(b.search("Fe3+", 3)[0].name, "Fe+3");
         assert!(b.search("CaCO3", 9).iter().any(|h| h.name == "Calcite"));
+    }
+
+    #[test]
+    fn indicators_are_readable() {
+        assert_eq!(indicators().len(), 19);
+        for i in indicators() {
+            assert!(i.range[0] <= i.range[1], "{}", i.en);
+            assert!(!i.acid[0].is_empty() && !i.base[1].is_empty());
+        }
     }
 }

@@ -1,33 +1,27 @@
 case	quantity	value
 agua pura	pH	6.998500001e0
-agua pura	pe	4.000000000e0
 agua pura	mu	1.003833132e-7
 agua pura	H+	1.003833132e-7
 agua pura	OH-	1.003833132e-7
 HCl 0,1	pH	1.107234279e0
-HCl 0,1	pe	4.000000000e0
 HCl 0,1	mu	1.000000000e-1
 HCl 0,1	H+	1.000000000e-1
 HCl 0,1	Cl-	1.000000000e-1
 HCl 1e-8	pH	6.976877331e0
-HCl 1e-8	pe	4.000000000e0
 HCl 1e-8	mu	1.055086984e-7
 HCl 1e-8	H+	1.055086984e-7
 HCl 1e-8	Cl-	1.000000000e-8
 HCl 1e-8	OH-	9.550869842e-8
 NaOH 0,01	pH	1.195231187e1
-NaOH 0,01	pe	4.000000000e0
 NaOH 0,01	mu	1.000000000e-2
 NaOH 0,01	Na+	1.000000000e-2
 NaOH 0,01	OH-	1.000000000e-2
 acético 0,1	pH	2.881425929e0
-acético 0,1	pe	4.000000000e0
 acético 0,1	mu	1.369510618e-3
 acético 0,1	H+	1.369510618e-3
 acético 0,1	Acetate-	1.369510610e-3
 acético 0,1	H(Acetate)	9.863048939e-2
 tampón acetato	pH	4.658356270e0
-tampón acetato	pe	4.000000000e0
 tampón acetato	mu	4.896781907e-2
 tampón acetato	H+	2.670320745e-5
 tampón acetato	Acetate-	4.896781851e-2
@@ -35,14 +29,12 @@ tampón acetato	Na+	4.894111586e-2
 tampón acetato	H(Acetate)	4.997329735e-2
 tampón acetato	Na(Acetate)	1.058884140e-3
 fosfórico 0,02	pH	2.063952286e0
-fosfórico 0,02	pe	4.000000000e0
 fosfórico 0,02	mu	9.549816708e-3
 fosfórico 0,02	H+	9.549721699e-3
 fosfórico 0,02	HPO4-2	9.500869748e-8
 fosfórico 0,02	H2PO4-	9.549531681e-3
 fosfórico 0,02	H3PO4	1.045037331e-2
 tampón fosfato	pH	6.769893234e0
-tampón fosfato	pe	4.000000000e0
 tampón fosfato	mu	8.807016104e-2
 tampón fosfato	H+	2.154522504e-7
 tampón fosfato	Na+	6.903459438e-2
@@ -53,7 +45,6 @@ tampón fosfato	H2PO4-	2.499909211e-2
 tampón fosfato	H3PO4	4.612960310e-7
 tampón fosfato	NaHPO4-	5.965405625e-3
 cítrico 0,01	pH	2.622617778e0
-cítrico 0,01	pe	4.000000000e0
 cítrico 0,01	mu	2.541710108e-3
 cítrico 0,01	H+	2.520416393e-3
 cítrico 0,01	Citrate-3	4.731839032e-9
@@ -61,13 +52,11 @@ cítrico 0,01	H(Citrate)-2	2.127951931e-5
 cítrico 0,01	H2(Citrate)-	2.477843155e-3
 cítrico 0,01	H3(Citrate)	7.500872594e-3
 amoniaco 0,05	pH	1.096599637e1
-amoniaco 0,05	pe	4.000000000e0
 amoniaco 0,05	mu	9.634447250e-4
 amoniaco 0,05	NH4+	9.634447138e-4
 amoniaco 0,05	OH-	9.634447250e-4
 amoniaco 0,05	NH3	4.903655529e-2
 carbonato sódico	pH	1.080379883e1
-carbonato sódico	pe	4.000000000e0
 carbonato sódico	mu	1.212102126e-1
 carbonato sódico	CO3-2	5.205911518e-3
 carbonato sódico	Cl-	1.000000000e-1
@@ -78,13 +67,11 @@ carbonato sódico	H2CO3	2.114066244e-8
 carbonato sódico	NaCO3-	3.965622518e-3
 carbonato sódico	NaHCO3	3.007645467e-5
 sulfúrico 0,05	pH	1.291734412e0
-sulfúrico 0,05	pe	4.000000000e0
 sulfúrico 0,05	mu	7.850163141e-2
 sulfúrico 0,05	H+	6.425081570e-2
 sulfúrico 0,05	SO4-2	1.425081570e-2
 sulfúrico 0,05	HSO4-	3.574918430e-2
 cinc y EDTA	pH	6.000000000e0
-cinc y EDTA	pe	4.000000000e0
 cinc y EDTA	mu	5.728740166e-2
 cinc y EDTA	H+	1.229511654e-6
 cinc y EDTA	Cl-	5.000000000e-2
@@ -102,7 +89,6 @@ cinc y EDTA	ZnH(Edta)-	1.349630082e-6
 cinc y EDTA	ZnOH(Edta)-3	1.767321649e-9
 cinc y EDTA	Na(Edta)-3	1.374385347e-7
 calcio, magnesio y EDTA	pH	1.000000000e1
-calcio, magnesio y EDTA	pe	4.000000000e0
 calcio, magnesio y EDTA	mu	9.018204256e-3
 calcio, magnesio y EDTA	Ca+2	1.470934868e-4
 calcio, magnesio y EDTA	Cl-	6.000000000e-3
@@ -113,7 +99,6 @@ calcio, magnesio y EDTA	CaOH+	2.197683774e-7
 calcio, magnesio y EDTA	Mg(Edta)-2	1.473128535e-4
 calcio, magnesio y EDTA	Ca(Edta)-2	1.852686329e-3
 cobre y etilendiamina	pH	8.000000000e0
-cobre y etilendiamina	pe	4.000000000e0
 cobre y etilendiamina	mu	5.853508721e-3
 cobre y etilendiamina	H+	1.084806314e-8
 cobre y etilendiamina	Ethylenediamine	2.961204394e-5
@@ -124,7 +109,6 @@ cobre y etilendiamina	H2(Ethylenediamine)+2	2.451673048e-4
 cobre y etilendiamina	Cu(Ethylenediamine)+2	2.678765087e-8
 cobre y etilendiamina	Cu(Ethylenediamine)2+2	9.999732122e-4
 cadmio y cloruro	pH	5.000000000e0
-cadmio y cloruro	pe	4.000000000e0
 cadmio y cloruro	mu	3.007318661e-1
 cadmio y cloruro	H+	1.363390421e-5
 cadmio y cloruro	Cd+2	6.411737515e-5
@@ -136,7 +120,6 @@ cadmio y cloruro	CdCl2	3.350721699e-4
 cadmio y cloruro	CdCl3-	6.810675127e-5
 cadmio y cloruro	CdOHCl	1.490443245e-8
 plata y amoniaco	pH	9.500000000e0
-plata y amoniaco	pe	4.000000000e0
 plata y amoniaco	mu	1.017496538e-2
 plata y amoniaco	Ag+	6.775390975e-8
 plata y amoniaco	NH4+	1.831462813e-2
@@ -146,7 +129,6 @@ plata y amoniaco	NH3	2.968962462e-2
 plata y amoniaco	AgNH3+	4.116769625e-6
 plata y amoniaco	Ag(NH3)2+	9.958152384e-4
 níquel, citrato y NTA	pH	7.000000000e0
-níquel, citrato y NTA	pe	4.000000000e0
 níquel, citrato y NTA	mu	8.135331323e-3
 níquel, citrato y NTA	H+	1.098883181e-7
 níquel, citrato y NTA	Citrate-3	1.187238756e-3
@@ -164,7 +146,6 @@ níquel, citrato y NTA	Ni(Nta)-	4.987567365e-4
 níquel, citrato y NTA	Ni(Nta)2-4	1.297426026e-8
 níquel, citrato y NTA	NiOH(Nta)-2	3.393993923e-8
 aluminio y fluoruro	pH	4.000000000e0
-aluminio y fluoruro	pe	4.000000000e0
 aluminio y fluoruro	mu	4.987909810e-3
 aluminio y fluoruro	H+	1.078651720e-4
 aluminio y fluoruro	Cl-	3.000000000e-3
@@ -179,7 +160,6 @@ aluminio y fluoruro	AlF3	5.608535418e-4
 aluminio y fluoruro	AlF4-	4.028056979e-4
 aluminio y fluoruro	NaF	3.873642074e-6
 cromo hexavalente	pH	3.000000000e0
-cromo hexavalente	pe	4.000000000e0
 cromo hexavalente	mu	2.548187687e-2
 cromo hexavalente	H+	1.164955162e-3
 cromo hexavalente	CrO4-2	4.981789870e-6
@@ -189,7 +169,6 @@ cromo hexavalente	H2CrO4	7.053430272e-6
 cromo hexavalente	Cr2O7-2	4.895553811e-3
 cromo hexavalente	KCrO4-	2.009898825e-7
 molibdato	pH	4.500000000e0
-molibdato	pe	4.000000000e0
 molibdato	mu	2.604499623e-2
 molibdato	H+	3.688819104e-5
 molibdato	MoO4-2	7.768938572e-4
@@ -201,7 +180,6 @@ molibdato	HMo7O24-5	8.115827035e-4
 molibdato	H2Mo7O24-4	3.886391587e-4
 molibdato	H3Mo7O24-3	7.367752843e-6
 vanadio(V)	pH	6.000000000e0
-vanadio(V)	pe	4.000000000e0
 vanadio(V)	mu	1.002940420e-1
 vanadio(V)	H+	1.280342053e-6
 vanadio(V)	Cl-	1.000000000e-1
@@ -216,7 +194,6 @@ vanadio(V)	H3V2O7-	4.453422936e-4
 vanadio(V)	V3O9-3	3.847784443e-6
 vanadio(V)	V4O12-4	6.651480978e-7
 mercurio y haluros	pH	5.000000000e0
-mercurio y haluros	pe	4.000000000e0
 mercurio y haluros	mu	1.516996523e-2
 mercurio y haluros	H+	1.131379209e-5
 mercurio y haluros	Br-	9.995193862e-3
@@ -234,7 +211,6 @@ mercurio y haluros	HgI2	6.667206963e-5
 mercurio y haluros	HgI3-	7.689097263e-4
 mercurio y haluros	HgI4-2	1.599580728e-4
 carbonato a 5 °C	pH	8.296516575e0
-carbonato a 5 °C	pe	4.000000000e0
 carbonato a 5 °C	mu	2.013101144e-2
 carbonato a 5 °C	H+	5.779763710e-9
 carbonato a 5 °C	CO3-2	1.751350518e-4
@@ -249,7 +225,6 @@ carbonato a 5 °C	CaCO3	5.033247130e-6
 carbonato a 5 °C	NaCO3-	6.765080262e-5
 carbonato a 5 °C	NaHCO3	2.414564787e-4
 acético a 5 °C	pH	3.381224593e0
-acético a 5 °C	pe	4.000000000e0
 acético a 5 °C	mu	5.049567949e-2
 acético a 5 °C	H+	5.034688147e-4
 acético a 5 °C	Acetate-	4.956794808e-4
@@ -258,7 +233,6 @@ acético a 5 °C	Na+	4.999221067e-2
 acético a 5 °C	H(Acetate)	9.496531191e-3
 acético a 5 °C	Na(Acetate)	7.789328173e-6
 carbonato a 40 °C	pH	8.074735773e0
-carbonato a 40 °C	pe	4.000000000e0
 carbonato a 40 °C	mu	2.029243396e-2
 carbonato a 40 °C	H+	9.714605999e-9
 carbonato a 40 °C	CO3-2	2.192717309e-4
@@ -274,7 +248,6 @@ carbonato a 40 °C	CaCO3	1.034931018e-5
 carbonato a 40 °C	NaCO3-	3.084835993e-5
 carbonato a 40 °C	NaHCO3	1.236917562e-4
 acético a 40 °C	pH	3.383122521e0
-acético a 40 °C	pe	4.000000000e0
 acético a 40 °C	mu	5.049357663e-2
 acético a 40 °C	H+	5.071100263e-4
 acético a 40 °C	Acetate-	4.935765468e-4
@@ -283,7 +256,6 @@ acético a 40 °C	Na+	4.998646661e-2
 acético a 40 °C	H(Acetate)	9.492890061e-3
 acético a 40 °C	Na(Acetate)	1.353339199e-5
 carbonato a 60 °C	pH	7.953613425e0
-carbonato a 60 °C	pe	4.000000000e0
 carbonato a 60 °C	mu	2.033241445e-2
 carbonato a 60 °C	H+	1.291764976e-8
 carbonato a 60 °C	CO3-2	2.365845948e-4
@@ -299,7 +271,6 @@ carbonato a 60 °C	CaCO3	1.322193825e-5
 carbonato a 60 °C	NaCO3-	2.036593191e-5
 carbonato a 60 °C	NaHCO3	8.924595356e-5
 acético a 60 °C	pH	3.383550233e0
-acético a 60 °C	pe	4.000000000e0
 acético a 60 °C	mu	5.049336740e-2
 acético a 60 °C	H+	5.109067043e-4
 acético a 60 °C	Acetate-	4.933670782e-4
@@ -308,7 +279,6 @@ acético a 60 °C	Na+	4.998246069e-2
 acético a 60 °C	H(Acetate)	9.489093615e-3
 acético a 60 °C	Na(Acetate)	1.753930633e-5
 calcita	pH	9.930664542e0
-calcita	pe	7.736807360e0
 calcita	mu	2.055799862e-2
 calcita	CO3-2	5.949603627e-5
 calcita	Ca+2	1.706110070e-4
@@ -324,7 +294,6 @@ calcita	NaCO3-	1.264657424e-5
 calcita	NaHCO3	8.268765405e-7
 calcita	[Calcite]	9.823794389e-3
 yeso	pH	7.057772947e0
-yeso	pe	-1.413463371e0
 yeso	mu	1.611871199e-1
 yeso	H+	1.157898810e-7
 yeso	Ca+2	1.647705210e-2
@@ -338,7 +307,6 @@ yeso	CaSO4	5.462307696e-3
 yeso	NaSO4-	2.411237112e-3
 yeso	[Gypsum]	2.808282369e-2
 cloruro de plata	pH	6.998647328e0
-cloruro de plata	pe	1.171260696e1
 cloruro de plata	mu	2.000014278e-2
 cloruro de plata	H+	1.152084769e-7
 cloruro de plata	Ag+	2.345722186e-8
@@ -351,7 +319,6 @@ cloruro de plata	AgCl2-	3.162182649e-7
 cloruro de plata	AgCl3-2	3.717384036e-9
 cloruro de plata	[Cerargyrite]	9.999294924e-3
 haluros de plata	pH	6.998610004e0
-haluros de plata	pe	1.171252813e1
 haluros de plata	mu	1.500015997e-2
 haluros de plata	H+	1.134343320e-7
 haluros de plata	Ag+	4.560066901e-8
@@ -367,7 +334,6 @@ haluros de plata	AgBr	1.988382737e-8
 haluros de plata	[Cerargyrite]	5.013485927e-3
 haluros de plata	[Bromyrite]	4.985927681e-3
 barita y witherita	pH	1.072976845e1
-barita y witherita	pe	-5.250633117e0
 barita y witherita	mu	2.999115150e-2
 barita y witherita	Ba+2	3.840891736e-6
 barita y witherita	CO3-2	2.577256685e-3
@@ -386,7 +352,6 @@ barita y witherita	NaHCO3	6.919781523e-6
 barita y witherita	[Barite]	3.892066836e-3
 barita y witherita	[Witherite]	6.102703791e-3
 hidróxidos	pH	9.848846858e0
-hidróxidos	pe	-4.524779721e0
 hidróxidos	mu	3.054221084e-2
 hidróxidos	Cl-	2.000000000e-2
 hidróxidos	Mg+2	2.702612146e-3
@@ -401,7 +366,6 @@ hidróxidos	NaSO4-	1.399198820e-4
 hidróxidos	[Brucite]	6.918121301e-3
 hidróxidos	[Gibbsite]	1.966676502e-3
 fluorita disuelta	pH	7.026781757e0
-fluorita disuelta	pe	5.300000000e0
 fluorita disuelta	mu	3.998910182e-4
 fluorita disuelta	H+	9.619582142e-8
 fluorita disuelta	Ca+2	9.990042082e-5
@@ -414,7 +378,6 @@ fluorita disuelta	CaF+	9.937986749e-8
 fluorita disuelta	NaF	6.019229367e-9
 fluorita disuelta	[Fluorite]	0.000000000e0
 yoduro de plomo	pH	5.805679355e0
-yoduro de plomo	pe	1.290531694e1
 yoduro de plomo	mu	2.062249623e-2
 yoduro de plomo	H+	1.799742295e-6
 yoduro de plomo	I-	1.046890780e-2
@@ -430,7 +393,6 @@ yoduro de plomo	PbNO3+	1.416919099e-5
 yoduro de plomo	Pb(NO3)2	1.806641154e-7
 yoduro de plomo	[PbI2]	4.702799334e-3
 fosfatos de calcio	pH	4.967484824e0
-fosfatos de calcio	pe	1.270662433e1
 fosfatos de calcio	mu	2.878617390e-2
 fosfatos de calcio	H+	1.265004152e-5
 fosfatos de calcio	Ca+2	5.512855184e-3
@@ -446,14 +408,12 @@ fosfatos de calcio	CaH2PO4+	2.067759640e-4
 fosfatos de calcio	NaHPO4-	2.246183467e-6
 fosfatos de calcio	[Hydroxylapatite]	8.518871351e-4
 agua con CO2 del aire	pH	5.597025236e0
-agua con CO2 del aire	pe	-1.855286640e-1
 agua con CO2 del aire	mu	2.533920823e-6
 agua con CO2 del aire	H+	2.533873667e-6
 agua con CO2 del aire	OH-	3.988735948e-9
 agua con CO2 del aire	HCO3-	2.529790618e-6
 agua con CO2 del aire	H2CO3	1.436312346e-5
 calcita abierta al aire	pH	8.197833729e0
-calcita abierta al aire	pe	-2.663538692e0
 calcita abierta al aire	mu	1.613579343e-3
 calcita abierta al aire	H+	6.631558094e-9
 calcita abierta al aire	CO3-2	8.906395716e-6
@@ -697,7 +657,6 @@ Mn(VII) y Fe(II)	Fe(SO4)2-	5.033731522e-5
 Mn(VII) y Fe(II)	MnSO4	2.859233429e-5
 Mn(VII) y Fe(II)	KSO4-	3.924238597e-6
 mezcla 1	pH	2.840000000e0
-mezcla 1	pe	4.000000000e0
 mezcla 1	mu	6.282695828e-2
 mezcla 1	H+	1.788978104e-3
 mezcla 1	Cl-	5.446921559e-2
@@ -726,7 +685,6 @@ mezcla 1	MgH(Tartarate)+	3.638603581e-8
 mezcla 1	Na(Tartarate)-	6.571291873e-7
 mezcla 1	NaH(Tartarate)	3.620454022e-6
 mezcla 2	pH	7.670000000e0
-mezcla 2	pe	4.000000000e0
 mezcla 2	mu	1.593647216e-2
 mezcla 2	H+	2.425102315e-8
 mezcla 2	Cl-	9.357026306e-3
@@ -744,7 +702,6 @@ mezcla 2	AlF4-	1.226045053e-4
 mezcla 2	NaF	3.989020879e-5
 mezcla 2	NH3	7.794332188e-5
 mezcla 3	pH	7.640000000e0
-mezcla 3	pe	4.000000000e0
 mezcla 3	mu	6.210316244e-2
 mezcla 3	H+	2.832977116e-8
 mezcla 3	Acetate-	1.420542106e-3
@@ -777,7 +734,6 @@ mezcla 3	Ni(Acetate)+	3.567678539e-7
 mezcla 3	Ni(Acetate)2	1.754459624e-9
 mezcla 3	Na(Acetate)	3.507432426e-5
 mezcla 4	pH	9.700000000e0
-mezcla 4	pe	4.000000000e0
 mezcla 4	mu	2.824205793e-2
 mezcla 4	Cl-	1.273748056e-2
 mezcla 4	Edta-4	9.155428511e-5
@@ -796,7 +752,6 @@ mezcla 4	Zn(Edta)-2	1.933986118e-3
 mezcla 4	ZnOH(Edta)-3	1.353503590e-5
 mezcla 4	Na(Edta)-3	1.621611724e-4
 mezcla 5	pH	9.560000000e0
-mezcla 5	pe	4.000000000e0
 mezcla 5	mu	4.440909788e-2
 mezcla 5	Cl-	1.145034076e-2
 mezcla 5	Edta-4	9.226281791e-4
@@ -814,7 +769,6 @@ mezcla 5	CuOH(Edta)-3	9.514322046e-6
 mezcla 5	Na(Edta)-3	8.945295183e-4
 mezcla 5	Na(Tartarate)-	7.202840487e-6
 mezcla 6	pH	2.570000000e0
-mezcla 6	pe	4.000000000e0
 mezcla 6	mu	5.976098123e-3
 mezcla 6	H+	2.922025164e-3
 mezcla 6	Al+3	2.729255019e-5
@@ -835,7 +789,6 @@ mezcla 6	CaH(Citrate)	7.737276521e-9
 mezcla 6	CaH2(Citrate)+	2.248379826e-8
 mezcla 6	NaH(Citrate)-	2.742385808e-9
 mezcla 7	pH	4.890000000e0
-mezcla 7	pe	4.000000000e0
 mezcla 7	mu	1.512087644e-2
 mezcla 7	H+	1.457253332e-5
 mezcla 7	Acetate-	4.403878651e-3
@@ -869,7 +822,6 @@ mezcla 7	Cd(Acetate)2	8.361076497e-6
 mezcla 7	Mg(Acetate)+	7.924124642e-5
 mezcla 7	Na(Acetate)	4.911458460e-6
 mezcla 8	pH	9.150000000e0
-mezcla 8	pe	4.000000000e0
 mezcla 8	mu	1.321658622e-2
 mezcla 8	Acetate-	2.040666110e-4
 mezcla 8	Cl-	1.247127543e-2
@@ -895,7 +847,6 @@ mezcla 8	H2(Salicylate)	2.917149431e-9
 mezcla 8	Ni(Salicylate)	9.450770241e-5
 mezcla 8	Ni(Salicylate)2-2	3.848876963e-7
 mezcla 9	pH	1.099000000e1
-mezcla 9	pe	4.000000000e0
 mezcla 9	mu	5.711114360e-3
 mezcla 9	Ca+2	4.072330179e-5
 mezcla 9	Citrate-3	6.214095534e-5
@@ -911,7 +862,6 @@ mezcla 9	Na2(Citrate)-	5.919202619e-9
 mezcla 9	Ca(Tartarate)	1.375110190e-5
 mezcla 9	Na(Tartarate)-	1.524622361e-5
 mezcla 10	pH	1.026000000e1
-mezcla 10	pe	4.000000000e0
 mezcla 10	mu	1.186711983e-2
 mezcla 10	Citrate-3	2.364462858e-4
 mezcla 10	Cl-	9.802214788e-3
@@ -934,7 +884,6 @@ mezcla 10	Na2(Citrate)-	2.154016269e-7
 mezcla 10	Cu(Tartarate)	4.851531027e-9
 mezcla 10	Na(Tartarate)-	1.626601502e-5
 mezcla 11	pH	4.550000000e0
-mezcla 11	pe	4.000000000e0
 mezcla 11	mu	2.060217107e-1
 mezcla 11	H+	3.781841265e-5
 mezcla 11	Acetate-	3.939804056e-4
@@ -962,7 +911,6 @@ mezcla 11	Pb(Glycine)+	4.860478228e-8
 mezcla 11	Ca(Glycine)+	1.628531260e-9
 mezcla 11	CaH(Glycine)+2	5.687298045e-5
 mezcla 12	pH	9.080000000e0
-mezcla 12	pe	4.000000000e0
 mezcla 12	mu	1.901470676e-2
 mezcla 12	CO3-2	8.290403583e-5
 mezcla 12	Cl-	7.184162297e-3
@@ -998,7 +946,6 @@ mezcla 12	MgHCO3+	5.612916917e-7
 mezcla 12	NaCO3-	1.467719775e-5
 mezcla 12	NaHCO3	6.836668726e-6
 mezcla 13	pH	4.140000000e0
-mezcla 13	pe	4.000000000e0
 mezcla 13	mu	3.074007349e-2
 mezcla 13	H+	8.538448991e-5
 mezcla 13	Ca+2	8.378561467e-5
@@ -1017,7 +964,6 @@ mezcla 13	ZnCl2	5.512089318e-7
 mezcla 13	ZnCl3-	1.326579718e-8
 mezcla 13	ZnOHCl	2.476902524e-9
 mezcla 14	pH	1.040000000e1
-mezcla 14	pe	4.000000000e0
 mezcla 14	mu	1.962881614e-1
 mezcla 14	Cl-	1.790274959e-1
 mezcla 14	Edta-4	3.804808064e-4
@@ -1032,7 +978,6 @@ mezcla 14	Ca(Edta)-2	5.617455603e-5
 mezcla 14	Na(Edta)-3	3.254088082e-3
 mezcla 14	H(Glycine)	5.328148095e-5
 mezcla 15	pH	5.550000000e0
-mezcla 15	pe	4.000000000e0
 mezcla 15	mu	1.777981634e-2
 mezcla 15	H+	3.223417932e-6
 mezcla 15	Cl-	6.783200319e-3
@@ -1054,7 +999,6 @@ mezcla 15	Cu(Edta)-2	2.836684123e-5
 mezcla 15	CuH(Edta)-	1.514565012e-7
 mezcla 15	Na(Edta)-3	1.577008086e-8
 mezcla 16	pH	8.910000000e0
-mezcla 16	pe	4.000000000e0
 mezcla 16	mu	1.189819939e-1
 mezcla 16	H+	1.594415464e-9
 mezcla 16	Ca+2	4.476146822e-5
@@ -1076,7 +1020,6 @@ mezcla 16	Na(Citrate)-2	5.021950049e-4
 mezcla 16	Na2(Citrate)-	5.617938141e-5
 mezcla 16	NaH(Citrate)-	7.465654628e-8
 mezcla 17	pH	6.710000000e0
-mezcla 17	pe	4.000000000e0
 mezcla 17	mu	1.411479109e-2
 mezcla 17	H+	2.197858518e-7
 mezcla 17	Cd+2	2.990615503e-4
@@ -1106,7 +1049,6 @@ mezcla 17	CdOHCl	2.196033056e-7
 mezcla 17	CdNO3+	5.032457205e-7
 mezcla 17	ZnNO3+	3.183181575e-6
 mezcla 18	pH	9.700000000e0
-mezcla 18	pe	4.000000000e0
 mezcla 18	mu	8.914341585e-3
 mezcla 18	Cl-	3.136160630e-3
 mezcla 18	Edta-4	1.293353432e-5
@@ -1122,7 +1064,6 @@ mezcla 18	Ni(Edta)-2	1.235211118e-3
 mezcla 18	NiOH(Edta)-3	3.197817436e-6
 mezcla 18	Na(Edta)-3	9.662587054e-6
 mezcla 19	pH	3.190000000e0
-mezcla 19	pe	4.000000000e0
 mezcla 19	mu	9.683506613e-2
 mezcla 19	H+	8.245704607e-4
 mezcla 19	Citrate-3	2.012480799e-7
@@ -1153,7 +1094,6 @@ mezcla 19	H(Salicylate)-	7.875483547e-4
 mezcla 19	H2(Salicylate)	4.901916953e-4
 mezcla 19	MgH(Salicylate)+	5.246254829e-7
 mezcla 20	pH	1.083000000e1
-mezcla 20	pe	4.000000000e0
 mezcla 20	mu	2.721810504e-2
 mezcla 20	Cl-	7.670342429e-3
 mezcla 20	Edta-4	2.609426592e-4
@@ -1170,7 +1110,6 @@ mezcla 20	Zn(Edta)-2	1.008567422e-5
 mezcla 20	ZnOH(Edta)-3	1.228383607e-6
 mezcla 20	Na(Edta)-3	5.359980193e-4
 mezcla 21	pH	8.920000000e0
-mezcla 21	pe	4.000000000e0
 mezcla 21	mu	2.133783462e-2
 mezcla 21	H+	1.385929576e-9
 mezcla 21	Cl-	6.244209089e-3
@@ -1189,7 +1128,6 @@ mezcla 21	Na(Edta)-3	4.735231622e-5
 mezcla 21	H(Tartarate)-	4.491148440e-9
 mezcla 21	Na(Tartarate)-	4.587654316e-6
 mezcla 22	pH	8.730000000e0
-mezcla 22	pe	4.000000000e0
 mezcla 22	mu	3.741723876e-2
 mezcla 22	H+	2.223008570e-9
 mezcla 22	Acetate-	1.263220711e-3
@@ -1218,7 +1156,6 @@ mezcla 22	Pb(Acetate)+	3.945519693e-6
 mezcla 22	Pb(Acetate)2	8.708822826e-8
 mezcla 22	Na(Acetate)	1.716412838e-5
 mezcla 23	pH	9.370000000e0
-mezcla 23	pe	4.000000000e0
 mezcla 23	mu	2.360803822e-2
 mezcla 23	Cl-	1.250401407e-3
 mezcla 23	Cu+2	1.155911896e-6
@@ -1250,7 +1187,6 @@ mezcla 23	MgH2PO4+	3.092792385e-7
 mezcla 23	MgHPO4	5.159105092e-4
 mezcla 23	NaHPO4-	5.241857189e-4
 mezcla 24	pH	9.550000000e0
-mezcla 24	pe	4.000000000e0
 mezcla 24	mu	9.583189703e-2
 mezcla 24	Acetate-	2.508595483e-4
 mezcla 24	Cd+2	8.082447791e-6
@@ -1285,7 +1221,6 @@ mezcla 24	Pb(Acetate)+	6.997261375e-8
 mezcla 24	Cd(Acetate)+	6.506816421e-8
 mezcla 24	Na(Acetate)	9.419893222e-6
 mezcla 25	pH	6.720000000e0
-mezcla 25	pe	4.000000000e0
 mezcla 25	mu	1.363029512e-1
 mezcla 25	H+	2.504776178e-7
 mezcla 25	Ca+2	5.622253933e-5
@@ -1315,7 +1250,6 @@ mezcla 25	PbNO3+	6.031752512e-6
 mezcla 25	Pb(NO3)2	1.478057560e-8
 mezcla 25	CaNO3+	1.597508462e-7
 mezcla 26	pH	9.630000000e0
-mezcla 26	pe	4.000000000e0
 mezcla 26	mu	5.255489168e-3
 mezcla 26	Citrate-3	5.493672669e-5
 mezcla 26	Cl-	2.085228836e-3
@@ -1351,7 +1285,6 @@ mezcla 26	Mg(Citrate)-	3.360870164e-4
 mezcla 26	Na(Citrate)-2	9.016203277e-7
 mezcla 26	Na2(Citrate)-	4.759113905e-9
 mezcla 27	pH	1.023000000e1
-mezcla 27	pe	4.000000000e0
 mezcla 27	mu	7.627502269e-3
 mezcla 27	Acetate-	6.572139429e-3
 mezcla 27	Cd+2	2.503170103e-5
@@ -1374,7 +1307,6 @@ mezcla 27	Cd(Acetate)+	9.705170356e-6
 mezcla 27	Cd(Acetate)2	4.511803709e-7
 mezcla 27	Na(Acetate)	1.325348689e-5
 mezcla 28	pH	8.960000000e0
-mezcla 28	pe	4.000000000e0
 mezcla 28	mu	4.172268506e-2
 mezcla 28	H+	1.318633786e-9
 mezcla 28	Citrate-3	2.136542162e-3
@@ -1399,7 +1331,6 @@ mezcla 28	Ni(Glycine)+	2.463057759e-7
 mezcla 28	Ni(Glycine)2	2.013284042e-5
 mezcla 28	Ni(Glycine)3-	8.412565163e-5
 mezcla 29	pH	2.890000000e0
-mezcla 29	pe	4.000000000e0
 mezcla 29	mu	1.672252343e-2
 mezcla 29	H+	1.465018857e-3
 mezcla 29	Ca+2	1.839534199e-5
@@ -1426,7 +1357,6 @@ mezcla 29	MgH(Edta)-	3.065487637e-9
 mezcla 29	Ca(Edta)-2	1.640731843e-8
 mezcla 29	CaH(Edta)-	4.340182213e-8
 mezcla 30	pH	4.600000000e0
-mezcla 30	pe	4.000000000e0
 mezcla 30	mu	5.435045822e-2
 mezcla 30	H+	3.088115071e-5
 mezcla 30	Cl-	4.459093570e-2

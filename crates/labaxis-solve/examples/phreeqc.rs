@@ -163,6 +163,8 @@ fn main() {
         let last: Vec<&str> = lines.last().unwrap().split('\t').map(str::trim).collect();
         for (h, v) in head.iter().zip(&last) {
             let q = match *h {
+                // Sin pares redox el pe no está determinado.
+                "pe" if c.system.pe == Pe::Off => continue,
                 "pH" | "pe" | "mu" => (*h).to_owned(),
                 h if h.starts_with("m_") => h[2..].split('(').next().map_or(String::new(), |_| {
                     // `m_Fe+2(mol/kgw)` → `Fe+2`

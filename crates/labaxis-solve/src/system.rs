@@ -88,6 +88,9 @@ pub struct System {
     pub custom: Vec<Custom>,
     /// Especies de la base que no se tienen en cuenta.
     pub excluded: Vec<String>,
+    /// Lo que un ajuste suma al log K de una especie o fase.
+    #[serde(skip)]
+    pub shifts: Vec<(String, f64)>,
 }
 
 impl Default for System {
@@ -105,6 +108,7 @@ impl Default for System {
             ionic: None,
             custom: Vec::new(),
             excluded: Vec::new(),
+            shifts: Vec::new(),
         }
     }
 }

@@ -152,6 +152,11 @@ fn at_temperature(log_k: f64, dh: Option<f64>, analytic: Option<[f64; 5]>, celsi
     }
 }
 
+/// log10 K de una reacción de la base a la temperatura dada.
+pub fn constant_at(r: &Reaction, celsius: f64) -> f64 {
+    at_temperature(r.log_k, r.delta_h, r.analytic, celsius)
+}
+
 struct Builder<'a> {
     s: &'a System,
     b: &'static Base,
@@ -195,8 +200,26 @@ impl Builder<'_> {
             correction: r.correction.clone(),
             uncorrected: self.s.celsius != 25.0 && r.delta_h.is_none() && r.analytic.is_none(),
         });
-        self.used.insert(key, self.constants.len() - 1);
-        self.constants.len() - 1
+        let i = self.constants.len() - 1;
+        self.used.insert(key, i);
+        self.shift(i);
+        i
+    }
+
+    /// Aplica el valor que está probando un ajuste.
+    fn shift(&mut self, i: usize) {
+        let c = &mut self.constants[i];
+        let d: f64 = (self.s.shifts.iter().filter(|x| x.0 == c.name))
+            .map(|x| x.1)
+            .sum();
+        if d != 0.0 {
+            c.correction = format!("log K tabulado: {}", labaxis_chem::num::sig(c.log_k, 6));
+            c.source = "Ajuste a los datos experimentales".into();
+            c.database = "ajuste".into();
+            c.review = Review::User;
+            c.log_k += d;
+            c.log_k_t += d;
+        }
     }
 
     fn expr(&mut self, r: &Reaction) -> Expr {
@@ -322,6 +345,8 @@ impl Builder<'_> {
                 correction: String::new(),
                 uncorrected: self.s.celsius != 25.0 && c.delta_h.is_none(),
             });
+            self.shift(i);
+            let log_k_t = self.constants[i].log_k_t;
             // e = Σ resto en el sentido escrito. Formación: especie = −resto.
             let mut out = Expr {
                 refs: BTreeSet::from([i]),

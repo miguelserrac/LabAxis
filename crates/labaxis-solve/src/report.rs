@@ -245,26 +245,7 @@ pub fn messages(s: &System, p: &Problem, r: &State) -> (Vec<Msg>, Vec<Msg>) {
     let b = base();
     let mut w = range_messages(p, r);
     let mut notes = Vec::new();
-    // Fases sobresaturadas que no se dejan precipitar.
-    let mut over: Vec<(f64, String)> = p
-        .phases
-        .iter()
-        .enumerate()
-        .filter(|(k, f)| !f.allowed && !f.gas && r.saturation[*k] > 0.005)
-        .map(|(k, f)| (r.saturation[k], f.name.clone()))
-        .collect();
-    over.sort_by(|a, b| b.0.total_cmp(&a.0));
-    if !over.is_empty() {
-        let list: Vec<String> = over
-            .iter()
-            .map(|(si, n)| format!("{n} (SI {})", num::fixed(*si, 2)))
-            .collect();
-        w.push(Msg::new(
-            "oversaturated",
-            format!("Precipitaría {}: la disolución está sobresaturada. Permite esos sólidos si quieres que precipiten.", names(&list)),
-            format!("{} would precipitate: the solution is oversaturated. Allow those solids if you want them to form.", names(&list)),
-        ));
-    }
+    w.extend(oversaturated(p, &r.saturation));
     if matches!(s.ph, Ph::Fixed(_)) {
         let total: f64 = p
             .species
@@ -342,6 +323,30 @@ pub fn messages(s: &System, p: &Problem, r: &State) -> (Vec<Msg>, Vec<Msg>) {
         ));
     }
     (w, notes)
+}
+
+/// Aviso de las fases sobresaturadas que no se dejan precipitar.
+pub fn oversaturated(p: &Problem, saturation: &[f64]) -> Option<Msg> {
+    let mut over: Vec<(f64, String)> = p
+        .phases
+        .iter()
+        .enumerate()
+        .filter(|(k, f)| !f.allowed && !f.gas && saturation[*k] > 0.005)
+        .map(|(k, f)| (saturation[k], f.name.clone()))
+        .collect();
+    over.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if over.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = over
+        .iter()
+        .map(|(si, n)| format!("{n} (SI {})", num::fixed(*si, 2)))
+        .collect();
+    Some(Msg::new(
+            "oversaturated",
+            format!("Precipitaría {}: la disolución está sobresaturada. Permite esos sólidos si quieres que precipiten.", names(&list)),
+            format!("{} would precipitate: the solution is oversaturated. Allow those solids if you want them to form.", names(&list)),
+    ))
 }
 
 /// Avisos comunes a puntos, diagramas y valoraciones.

@@ -1,0 +1,21 @@
+# Wikipedia en inglés, «pH indicator» (oldid 1354116288) y «Redox indicator» (oldid 1382469378). CC BY-SA 4.0. Nombres y colores en español: LabAxis.
+tipo	es	en	desde	hasta	condiciones	acido_es	acido_en	base_es	base_en
+ph	Azul de timol (1.er viraje)	Thymol blue (first transition)	1.2	2.8		rojo	red	amarillo	yellow
+ph	Azul de timol (2.º viraje)	Thymol blue (second transition)	8.0	9.6		amarillo	yellow	azul	blue
+ph	Azul de bromofenol	Bromophenol blue	3.0	4.6		amarillo	yellow	azul	blue
+ph	Naranja de metilo	Methyl orange	3.1	4.4		rojo	red	amarillo	yellow
+ph	Verde de bromocresol	Bromocresol green	3.8	5.4		amarillo	yellow	azul	blue
+ph	Rojo de metilo	Methyl red	4.4	6.2		rojo	red	amarillo	yellow
+ph	Púrpura de bromocresol	Bromocresol purple	5.2	6.8		amarillo	yellow	púrpura	purple
+ph	Azul de bromotimol	Bromothymol blue	6.0	7.6		amarillo	yellow	azul	blue
+ph	Rojo de fenol	Phenol red	6.4	8.0		amarillo	yellow	rojo	red
+ph	Rojo de cresol	Cresol red	7.2	8.8		amarillo	yellow	púrpura rojizo	reddish-purple
+ph	Fenolftaleína (1.er viraje)	Phenolphthalein (first transition)	8.3	10.0		incoloro	colorless	rosa púrpura	purple-pink
+ph	Timolftaleína	Thymolphthalein	9.3	10.5		incoloro	colorless	azul	blue
+ph	Amarillo de alizarina R	Alizarin Yellow R	10.2	12.0		amarillo	yellow	rojo	red
+redox	Ferroína	Ferroin	1.06	1.06		rojo	red	cian	cyan
+redox	2,2'-bipiridina (complejo de Fe)	2,2'-Bipyridine (Fe complex)	0.97	0.97		rojo	red	cian	cyan
+redox	Ácido N-fenilantranílico	N-Phenylanthranilic acid	1.08	1.08		incoloro	colorless	rojo violáceo	violet-red
+redox	Difenilaminosulfonato de sodio	Sodium diphenylamine sulfonate	0.84	0.84		incoloro	colorless	rojo violáceo	red-violet
+redox	Difenilamina	Diphenylamine	0.76	0.76		incoloro	colorless	violeta	violet
+redox	Azul de metileno	Methylene blue	0.53	0.53	pH 0	incoloro	colorless	azul	blue

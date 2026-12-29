@@ -2,9 +2,12 @@
 
 pub mod activity;
 pub mod build;
+pub mod diagram;
 pub mod equilibrium;
+pub mod pourbaix;
 pub mod report;
 pub mod system;
+pub mod titration;
 
 #[cfg(test)]
 mod tests;
