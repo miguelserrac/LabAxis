@@ -24,6 +24,7 @@ const GRACE: Duration = Duration::from_millis(250);
 struct Running {
     jobs: Vec<Job>,
     cancel: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 #[derive(Default)]
@@ -64,7 +65,14 @@ impl Engine {
             self.stop();
             return;
         }
-        if self.running.as_ref().is_some_and(|r| r.jobs == self.jobs) {
+        if let Some(r) = self.running.as_ref().filter(|r| r.jobs == self.jobs) {
+            if r.thread.is_finished() {
+                // Un cliente MCP ha calculado otra cosa de la misma clase antes de
+                // que se recogiera el resultado. En el siguiente fotograma se
+                // vuelve a mirar y, si falta, a calcular.
+                self.running = None;
+                (hub.repaint)();
+            }
             return;
         }
         self.stop();
@@ -77,10 +85,6 @@ impl Engine {
             .map(|(j, _)| j.clone())
             .collect();
         let (hub, stop) = (hub.clone(), cancel.clone());
-        self.running = Some(Running {
-            jobs: self.jobs.clone(),
-            cancel,
-        });
         let work = move || {
             for j in missing {
                 let end = || stop.load(Ordering::Relaxed);
@@ -97,9 +101,12 @@ impl Engine {
         };
         // Las pilas por defecto de Windows son pequeñas para el solucionador.
         let t = std::thread::Builder::new().stack_size(8 << 20);
-        if t.name("labaxis-calc".into()).spawn(work).is_err() {
-            self.running = None;
-        }
+        let t = t.name("labaxis-calc".into()).spawn(work);
+        self.running = t.ok().map(|thread| Running {
+            jobs: self.jobs.clone(),
+            cancel,
+            thread,
+        });
     }
 
     fn stop(&mut self) {
@@ -155,6 +162,24 @@ mod tests {
             e.update(hub, s.doc(), s.revision());
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    #[test]
+    fn a_lost_result_is_calculated_again() {
+        let hub = Arc::new(Hub::new(Arc::new(|| {})));
+        let d = examples::find("acetic_acid").unwrap().build(Lang::Es);
+        let s = Session::new(d.clone());
+        let mut e = Engine::default();
+        e.update(&hub, s.doc(), s.revision());
+        while !e.running.as_ref().unwrap().thread.is_finished() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // Un cliente MCP ocupa el sitio antes del siguiente fotograma.
+        let mut other = d;
+        other.system.celsius = 40.0;
+        hub.solve(&other, other.module, &|| false);
+        settle(&mut e, &hub, &s);
+        assert!(e.exact().is_some());
     }
 
     #[test]

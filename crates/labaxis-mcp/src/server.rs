@@ -30,7 +30,7 @@ use rmcp::{
 };
 use serde_json::Value;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
     sync::Arc,
@@ -54,15 +54,46 @@ const INSTRUCTIONS: &str =
     a result without its warnings. Concentrations are mol per kg of water, taken as mol/L in dilute \
     solution.";
 
-/// Cálculos en marcha, para poder cancelarlos: cliente e identificador.
-type Running = Mutex<HashMap<(String, String), Control>>;
+/// Quién llama y con qué identificador.
+type Key = (String, String);
+
+/// Cálculos en marcha, para poder cancelarlos. Sin sesiones, dos clientes
+/// iguales pueden usar el mismo identificador.
+#[derive(Default)]
+struct Running {
+    last: u64,
+    calls: HashMap<u64, (Key, Control)>,
+    /// Clientes a los que no se puede distinguir de otro.
+    twins: HashSet<String>,
+}
+
+impl Running {
+    fn add(&mut self, key: Key, ctl: Control) -> u64 {
+        if self.calls.values().any(|c| c.0 == key) {
+            self.twins.insert(key.0.clone());
+        }
+        self.last += 1;
+        self.calls.insert(self.last, (key, ctl));
+        self.last
+    }
+
+    /// Nunca detiene un cálculo que pueda ser de otro.
+    fn cancel(&self, key: &Key) {
+        if !self.twins.contains(&key.0) {
+            let mut own = self.calls.values().filter(|c| c.0 == *key);
+            if let Some(c) = own.next() {
+                c.1.cancel();
+            }
+        }
+    }
+}
 
 struct Shared {
     hub: Arc<Hub>,
     host: Arc<dyn Host>,
     folders: Vec<PathBuf>,
     token: String,
-    running: Running,
+    running: Mutex<Running>,
     turn: tokio::sync::Semaphore,
 }
 
@@ -98,14 +129,14 @@ fn id_text(id: &Value) -> String {
 /// Cancela el cálculo si se abandona la petición.
 struct Guard {
     shared: Arc<Shared>,
-    key: (String, String),
+    call: u64,
     ctl: Control,
 }
 
 impl Drop for Guard {
     fn drop(&mut self) {
         self.ctl.cancel();
-        self.shared.running.lock().remove(&self.key);
+        self.shared.running.lock().calls.remove(&self.call);
     }
 }
 
@@ -148,21 +179,17 @@ impl ServerHandler for Handler {
             .unwrap_or_default();
         let ctl = Control::default();
         let key = (who, id_text(&cx.id.clone().into_json_value()));
-        shared.running.lock().insert(key.clone(), ctl.clone());
+        let call = shared.running.lock().add(key, ctl.clone());
         let guard = Guard {
             shared: shared.clone(),
-            key,
+            call,
             ctl: ctl.clone(),
         };
         let args = Value::Object(r.arguments.unwrap_or_default());
         let work = async {
             let _turn = shared.turn.acquire().await;
-            let c = Ctx {
-                hub: shared.hub.clone(),
-                host: shared.host.clone(),
-                folders: shared.folders.clone(),
-                ctl: ctl.clone(),
-            };
+            let (hub, host) = (shared.hub.clone(), shared.host.clone());
+            let c = Ctx::new(hub, host, shared.folders.clone(), ctl.clone());
             tokio::task::spawn_blocking(move || tools::call(&c, tool, args)).await
         };
         let done = tokio::select! {
@@ -308,8 +335,8 @@ impl McpServer {
 impl Drop for McpServer {
     fn drop(&mut self) {
         self.stop.cancel();
-        for c in self.shared.running.lock().values() {
-            c.cancel();
+        for c in self.shared.running.lock().calls.values() {
+            c.1.cancel();
         }
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -388,9 +415,7 @@ async fn gate(State(s): State<Arc<Shared>>, req: Request, next: Next) -> Respons
         if let Ok(v) = serde_json::from_slice::<Value>(&body) {
             if v["method"] == "notifications/cancelled" {
                 let key = (caller(&parts.headers), id_text(&v["params"]["requestId"]));
-                if let Some(c) = s.running.lock().get(&key) {
-                    c.cancel();
-                }
+                s.running.lock().cancel(&key);
             }
         }
     }
@@ -415,6 +440,25 @@ mod tests {
             assert!(!is_local(bad), "{bad}");
         }
         assert!(same(b"abc", b"abc") && !same(b"abc", b"abd") && !same(b"abc", b"ab"));
+    }
+
+    #[test]
+    fn clients_do_not_cancel_each_other() {
+        let mut r = Running::default();
+        let key = |who: &str| (who.to_owned(), "1".to_owned());
+        let ctl = [(); 3].map(|()| Control::default());
+        let a = r.add(key("a"), ctl[0].clone());
+        r.cancel(&key("b"));
+        assert!(!ctl[0].is_cancelled());
+        // Otro cliente igual con el mismo identificador.
+        let b = r.add(key("a"), ctl[1].clone());
+        r.cancel(&key("a"));
+        r.calls.remove(&b);
+        r.cancel(&key("a"));
+        assert!(!ctl[0].is_cancelled() && r.calls.contains_key(&a));
+        r.add(key("c"), ctl[2].clone());
+        r.cancel(&key("c"));
+        assert!(ctl[2].is_cancelled());
     }
 
     #[test]

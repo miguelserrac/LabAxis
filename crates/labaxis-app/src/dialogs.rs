@@ -12,7 +12,10 @@ use egui::{
     vec2, Align, Color32, DragValue, Id, Label, Layout, Modal, RichText, ScrollArea, Sense, Stroke,
     TextEdit, Ui,
 };
-use labaxis_core::{Command, Document, Lang, Msg};
+use labaxis_core::{
+    document::{MAX_NOTES, MAX_TITLE},
+    Command, Document, Lang, Msg,
+};
 use labaxis_mcp::{McpConfig, ServerState};
 use std::path::PathBuf;
 
@@ -28,7 +31,11 @@ pub enum Dialog {
     Project {
         title: String,
         notes: String,
+        /// Título y notas al abrirlo.
+        was: [String; 2],
     },
+    /// El archivo del proyecto ha cambiado en el disco.
+    Overwrite,
 }
 
 /// Configuración del servidor a medio editar.
@@ -52,6 +59,7 @@ impl Dialog {
         Dialog::Project {
             title: d.title.clone(),
             notes: d.notes.clone(),
+            was: [d.title.clone(), d.notes.clone()],
         }
     }
 }
@@ -103,6 +111,7 @@ impl App {
             Dialog::Settings | Dialog::About(_) | Dialog::Recover(_) => 460.0,
             Dialog::Export(_) | Dialog::Project { .. } | Dialog::Shortcuts => 440.0,
             Dialog::Unsaved(_) => 400.0,
+            Dialog::Overwrite => 440.0,
         };
         let screen = ctx.content_rect();
         let r = Modal::new(Id::unique("dialog"))
@@ -122,7 +131,10 @@ impl App {
                     Dialog::Shortcuts => self.shortcuts_dialog(ui),
                     Dialog::About(all) => self.about_dialog(ui, all),
                     Dialog::Mcp(m) => self.mcp_dialog(ui, m),
-                    Dialog::Project { title, notes } => self.project_dialog(ui, title, notes),
+                    Dialog::Project { title, notes, was } => {
+                        self.project_dialog(ui, title, notes, was)
+                    }
+                    Dialog::Overwrite => self.overwrite_dialog(ui),
                 })
                 .inner
             });
@@ -176,6 +188,44 @@ impl App {
             }
             None => Next::Keep(Dialog::Unsaved(p)),
         }
+    }
+
+    fn overwrite_dialog(&mut self, ui: &mut Ui) -> Next {
+        let l = self.lang();
+        title(
+            ui,
+            l.t(
+                "El archivo ha cambiado en el disco",
+                "The file has changed on disk",
+            ),
+        );
+        body(
+            ui,
+            l.t(
+                "Otra ventana u otro programa ha escrito en él desde que lo abriste. Si lo sustituyes, se pierde lo que se guardó allí.",
+                "Another window or program has written to it since you opened it. If you replace it, what was saved there is lost.",
+            ),
+        );
+        ui.add_space(8.0);
+        let mut next = Next::Keep(Dialog::Overwrite);
+        let row = vec2(ui.available_width(), 30.0);
+        ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+            let other = Btn::new(l.t("Guardar como…", "Save as…")).kind(Kind::Primary);
+            if other.height(28.0).show(ui).clicked() {
+                self.write_project(true);
+                next = Next::Close;
+            }
+            let replace = Btn::new(l.t("Sustituir", "Replace")).kind(Kind::Danger);
+            if replace.height(28.0).show(ui).clicked() {
+                self.write_project(false);
+                next = Next::Close;
+            }
+            let b = Btn::new(l.t("Cancelar", "Cancel")).kind(Kind::Ghost);
+            if b.height(28.0).show(ui).clicked() {
+                next = Next::Close;
+            }
+        });
+        next
     }
 
     fn recover_dialog(&mut self, ui: &mut Ui, p: PathBuf) -> Next {
@@ -285,7 +335,10 @@ impl App {
         section(ui, l.t("Apariencia", "Appearance"));
         field(ui, l.t("Idioma", "Language"), |ui| {
             let items = [(Lang::Es, "Español"), (Lang::En, "English")];
-            segmented(ui, &mut self.settings.lang, &items);
+            let mut lang = l;
+            if segmented(ui, &mut lang, &items) {
+                self.set_lang(lang);
+            }
         });
         let mut dark = self.settings.dark;
         field(ui, l.t("Tema", "Theme"), |ui| {
@@ -374,13 +427,19 @@ impl App {
         }
     }
 
-    fn project_dialog(&mut self, ui: &mut Ui, mut name: String, mut notes: String) -> Next {
+    fn project_dialog(
+        &mut self,
+        ui: &mut Ui,
+        mut name: String,
+        mut notes: String,
+        was: [String; 2],
+    ) -> Next {
         let l = self.lang();
         title(ui, l.t("Proyecto", "Project"));
         body(ui, l.t("Título", "Title"));
         ui.add(
             TextEdit::singleline(&mut name)
-                .char_limit(200)
+                .char_limit(MAX_TITLE)
                 .desired_width(f32::INFINITY),
         );
         body(
@@ -393,17 +452,29 @@ impl App {
         ui.add(
             TextEdit::multiline(&mut notes)
                 .desired_rows(6)
-                .char_limit(20_000)
+                .char_limit(MAX_NOTES)
                 .desired_width(f32::INFINITY),
         );
         match footer(ui, l.t("Cancelar", "Cancel"), l.t("Aceptar", "OK"), true) {
             (true, _) => Next::Close,
             (_, true) => {
-                let c = Command::Batch(vec![Command::Title(name), Command::Notes(notes)]);
-                self.apply(c, Msg::new("title", "Título y notas", "Title and notes"));
+                // Lo que no se ha tocado puede haberlo cambiado un cliente MCP.
+                let mut list = Vec::new();
+                if name != was[0] {
+                    list.push(Command::Title(name));
+                }
+                if notes != was[1] {
+                    list.push(Command::Notes(notes));
+                }
+                let m = Msg::new("title", "Título y notas", "Title and notes");
+                self.apply(Command::Batch(list), m);
                 Next::Close
             }
-            _ => Next::Keep(Dialog::Project { title: name, notes }),
+            _ => Next::Keep(Dialog::Project {
+                title: name,
+                notes,
+                was,
+            }),
         }
     }
 
@@ -465,6 +536,7 @@ impl App {
         let next = McpConfig {
             token: m.config.token.trim().to_owned(),
             folders: folders.map(PathBuf::from).collect(),
+            damaged: false,
             ..m.config.clone()
         };
         let changed = next != self.mcp;
@@ -512,7 +584,7 @@ impl App {
                         "No se pudo guardar la configuración",
                         "Could not save the configuration",
                     );
-                    self.error(format!("{t}: {e}"));
+                    self.error(format!("{t}: {}", e.text(l)));
                 }
                 self.restart_server();
             }

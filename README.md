@@ -132,6 +132,7 @@ servidor MCP.
 | JSON | Datos, avisos y constantes usadas |
 | HTML | Informe sin scripts con resultados, constantes, fuentes y avisos |
 
+En el CSV, un texto que una hoja de cálculo tomaría por una fórmula lleva delante un `'`.
 Se importan CSV con datos de valoración (volumen y lectura) y de cinética, en formato
 ancho o largo.
 

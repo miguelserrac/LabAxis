@@ -122,16 +122,16 @@ const DIRTY: &str = "The open project has unsaved changes. Save it with save_pro
                      discard_changes: true.";
 
 /// Resumen del proyecto que queda abierto, con el estado de lo que se ve.
-fn brief(c: &Ctx) -> Result<Value, String> {
-    let (d, r) = visible(c)?;
+fn brief(c: &Ctx) -> Value {
     let file = c.hub.session.lock().path.clone();
-    let v = json!({
-        "title": d.title,
-        "project_notes": d.notes,
-        "file": file,
-        "module": module_name(d.module),
-    });
-    Ok(answer(&r, v))
+    changed(c, |d| {
+        json!({
+            "title": d.title,
+            "project_notes": d.notes,
+            "file": file,
+            "module": module_name(d.module),
+        })
+    })
 }
 
 /// Sustituye el documento sin perder el historial. El proyecto nuevo no tiene
@@ -144,8 +144,7 @@ fn switch(c: &Ctx, d: Document, discard: bool, tool: &str) -> Result<(), String>
     s.seal();
     s.execute(Command::Document(Box::new(d)), label(tool));
     s.seal();
-    s.path = None;
-    s.mark_saved(None);
+    s.detach();
     Ok(())
 }
 
@@ -158,7 +157,7 @@ struct NewArgs {
 
 fn fresh(c: &Ctx, a: NewArgs) -> Res {
     switch(c, Document::default(), a.discard_changes, "new_project")?;
-    Ok(Out::new(brief(c)?, ""))
+    Ok(Out::new(brief(c), ""))
 }
 
 pub(super) fn show(p: &Path) -> String {
@@ -186,10 +185,9 @@ fn open(c: &Ctx, a: OpenArgs) -> Res {
         }
         // Con el historial del anterior, deshacer dejaría su contenido con el
         // archivo de este.
-        *s = Session::new(d);
-        s.path = Some(p.clone());
+        *s = Session::open(d, p.clone());
     }
-    Ok(Out::new(brief(c)?, show(&p)))
+    Ok(Out::new(brief(c), show(&p)))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -202,9 +200,10 @@ struct SaveArgs {
 }
 
 fn save(c: &Ctx, a: SaveArgs) -> Res {
-    let (doc, file) = {
+    let (id, doc, file, other) = {
         let s = c.hub.session.lock();
-        (s.doc().clone(), s.path.clone())
+        let other = s.changed_on_disk();
+        (s.id(), s.doc().clone(), s.path.clone(), other)
     };
     let target = match (&a.path, &file) {
         (Some(p), _) => p.clone(),
@@ -212,6 +211,13 @@ fn save(c: &Ctx, a: SaveArgs) -> Res {
         (None, None) => return Err("The project has no file yet: give a path.".into()),
     };
     let own = file.as_deref() == Some(Path::new(target.trim()));
+    if own && other && !a.overwrite {
+        return Err(
+            "The file was changed by another program or window since it was opened. Pass \
+             overwrite: true to replace it, or give another path."
+                .into(),
+        );
+    }
     let p = paths::check_new(
         &target,
         &[project::EXTENSION],
@@ -221,11 +227,9 @@ fn save(c: &Ctx, a: SaveArgs) -> Res {
     project::save(&p, &doc).map_err(fail)?;
     let pending = {
         let mut s = c.hub.session.lock();
-        // Si el usuario ha cambiado algo mientras tanto, sigue sin guardar.
-        if Arc::ptr_eq(s.doc(), &doc) {
-            s.mark_saved(Some(p.clone()));
-        } else {
-            s.path = Some(p.clone());
+        // Mientras tanto puede haberse abierto otro proyecto.
+        if s.id() == id {
+            s.saved_to(doc, p.clone());
         }
         s.is_dirty()
     };
@@ -263,7 +267,7 @@ fn example(c: &Ctx, a: ExampleArgs) -> Res {
         )
     })?;
     switch(c, e.build(c.host.lang()), a.discard_changes, "load_example")?;
-    Ok(Out::new(brief(c)?, e.id))
+    Ok(Out::new(brief(c), e.id))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -295,15 +299,16 @@ fn history(c: &Ctx, a: &StepsArgs, back: bool) -> Res {
             if back { "undo" } else { "redo" }
         ));
     }
-    let (d, r) = visible(c)?;
-    let v = json!({
-        "steps": done,
-        "can_undo": more.0,
-        "can_redo": more.1,
-        "module": module_name(d.module),
-    });
     let detail = done.join(", ");
-    Ok(Out::new(answer(&r, v), detail))
+    let v = changed(c, |d| {
+        json!({
+            "steps": done,
+            "can_undo": more.0,
+            "can_redo": more.1,
+            "module": module_name(d.module),
+        })
+    });
+    Ok(Out::new(v, detail))
 }
 
 fn undo(c: &Ctx, a: StepsArgs) -> Res {

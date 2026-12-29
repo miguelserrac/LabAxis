@@ -81,6 +81,14 @@ impl Cell {
 }
 
 fn quote(s: &str) -> String {
+    // Una hoja de cálculo tomaría por fórmula un texto que empiece así.
+    let formula = s.starts_with(['=', '+', '-', '@', '\t', '\r']) && num::parse(s).is_none();
+    let guarded = if formula {
+        format!("'{s}")
+    } else {
+        String::new()
+    };
+    let s = if formula { guarded.as_str() } else { s };
     if s.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -190,6 +198,14 @@ pub fn review_name(r: Review, l: Lang) -> &'static str {
     }
 }
 
+/// Cita de una constante. Lo que ha escrito el usuario no se traduce.
+pub fn cite_of(c: &Constant, s: &str, l: Lang) -> String {
+    match c.database.as_str() {
+        "usuario" => s.to_owned(),
+        _ => cite(s, l),
+    }
+}
+
 /// Fichas de las constantes usadas.
 pub fn constants(list: &[Constant], l: Lang) -> Table {
     let mut t = Table::new(
@@ -213,6 +229,8 @@ pub fn constants(list: &[Constant], l: Lang) -> Table {
         ],
     );
     for c in list {
+        // Lo que ha escrito el usuario no se traduce.
+        let cite = |s: &str| cite_of(c, s, l);
         let kind = match c.kind {
             Kind::Gas => l.t("gas", "gas"),
             Kind::Solid => l.t("sólido", "solid"),
@@ -238,9 +256,9 @@ pub fn constants(list: &[Constant], l: Lang) -> Table {
             or(c.delta_h),
             or(c.celsius),
             or(c.ionic),
-            or_unrecorded(&cite(&c.source, l), l),
+            or_unrecorded(&cite(&c.source), l),
             if c.delta_h.is_some() {
-                or_unrecorded(&cite(&c.source_h, l), l)
+                or_unrecorded(&cite(&c.source_h), l)
             } else {
                 unrecorded(l).into()
             },
@@ -250,7 +268,7 @@ pub fn constants(list: &[Constant], l: Lang) -> Table {
             if c.correction.is_empty() {
                 Cell::Empty
             } else {
-                cite(&c.correction, l).into()
+                cite(&c.correction).into()
             },
         ]);
     }
@@ -438,7 +456,7 @@ pub fn tables(d: &Document, r: &Results, l: Lang) -> Vec<Table> {
                     Variable::Celsius => "T_C".into(),
                 };
                 let y = match q.quantity {
-                    Quantity::Fraction => "alfa",
+                    Quantity::Fraction => l.t("alfa", "alpha"),
                     Quantity::LogC => "log_m",
                     Quantity::Solubility => "log_s",
                     Quantity::Buffer => "beta_mol_L",
@@ -862,6 +880,11 @@ mod tests {
         assert_eq!(lines.next(), Some("pH,especie,alfa"));
         assert!(lines.all(|l| l.split(',').count() == 3));
         assert_eq!(quote("a,\"b\""), "\"a,\"\"b\"\"\"");
+        let c = tables(&d, &r, Lang::En)[0].csv();
+        assert!(c.starts_with("pH,species,alpha"));
+        // Nada que una hoja de cálculo tome por una fórmula.
+        assert_eq!(quote("=A1&\"x\""), "\"'=A1&\"\"x\"\"\"");
+        assert_eq!((quote("-1.5"), quote("@x")), ("-1.5".into(), "'@x".into()));
     }
 
     #[test]

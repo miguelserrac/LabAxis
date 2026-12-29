@@ -57,7 +57,13 @@ impl Copy {
         self.saved = Some(doc.clone());
         let (doc, file) = (doc.clone(), self.file.clone());
         // Sin copia de recuperación se sigue pudiendo trabajar.
-        std::thread::spawn(move || drop(project::save(&file, &doc)));
+        std::thread::spawn(move || {
+            let _ = project::save(&file, &doc);
+            if !file.with_extension("lock").exists() {
+                // Mientras se escribía, la copia dejó de hacer falta.
+                let _ = std::fs::remove_file(&file);
+            }
+        });
         None
     }
 
@@ -130,6 +136,22 @@ impl Safety {
         self.copy.as_mut()?.tick(s.doc())
     }
 
+    /// Escribe una copia propia de un trabajo recuperado y solo entonces borra
+    /// la antigua, que hasta ese momento es la única.
+    pub fn adopt(&mut self, s: &Session, old: &Path) {
+        self.finish();
+        let Some(mut c) = Copy::new(&self.dir) else {
+            return;
+        };
+        if project::save(&c.file, s.doc()).is_ok() {
+            c.saved = Some(s.doc().clone());
+            self.copy = Some(c);
+            discard(old);
+        } else {
+            c.finish();
+        }
+    }
+
     /// Guarda ya una copia, para ofrecerla en el próximo arranque.
     pub fn keep(&mut self, s: &Session) {
         if s.is_dirty() {
@@ -183,14 +205,18 @@ mod tests {
         let lost = next.take_lost().unwrap();
         assert_eq!(next.take_lost(), None);
         assert_eq!(project::load(&lost).unwrap().title, "x");
-        discard(&lost);
+        let mut again = Session::new(project::load(&lost).unwrap());
+        again.mark_unsaved();
+        next.adopt(&again, &lost);
+        assert!(!lost.exists() && next.copy.as_ref().unwrap().file.exists());
+        next.finish();
         // Guardar el proyecto retira la copia.
         next.tick(&s);
         next.keep(&s);
         assert!(at().take_lost().is_some());
         let mut last = at();
         last.tick(&s);
-        s.mark_saved(None);
+        s.detach();
         last.tick(&s);
         assert!(last.copy.is_none());
     }

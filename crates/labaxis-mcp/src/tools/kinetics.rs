@@ -222,7 +222,7 @@ fn simulate(c: &Ctx, a: SimulateArgs) -> Res {
 
 fn settle(c: &Ctx, tool: &str, old: &Document, mut b: Document, p: &Page) -> Res {
     b.module = Module::Kinetics;
-    let (r, good) = propose(c, tool, old, &b, Slot::Course)?;
+    let (r, good) = propose(c, &b, Slot::Course)?;
     let course = match r.get(&Slot::Course).map(|o| &**o) {
         Some(Outcome::Course(x)) => x.value.as_ref(),
         _ => None,
@@ -247,6 +247,7 @@ fn settle(c: &Ctx, tool: &str, old: &Document, mut b: Document, p: &Page) -> Res
         v["points"] = page(&t, p)?;
     }
     let n = x.species.len();
+    commit(c, tool, old, &b)?;
     Ok(Out::new(answer(&r, v), format!("{n} species")))
 }
 

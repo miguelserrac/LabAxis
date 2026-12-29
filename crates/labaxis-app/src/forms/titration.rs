@@ -179,7 +179,10 @@ impl App {
             } else {
                 match import::titration(&text) {
                     Ok(d) => (t.data.v, t.data.y) = d,
-                    Err(e) => self.error(e.text(l).to_owned()),
+                    Err(e) => {
+                        self.keep_text(ui, "data", &text);
+                        self.error(e.text(l).to_owned());
+                    }
                 }
             }
         }

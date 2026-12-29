@@ -245,6 +245,10 @@ pub struct Document {
 }
 
 const MAX_ROWS: usize = 200;
+/// Caracteres del título, las notas y los demás textos.
+pub const MAX_TITLE: usize = 200;
+pub const MAX_NOTES: usize = 20_000;
+pub const MAX_TEXT: usize = 2000;
 /// Datos experimentales que admite un proyecto en cada tabla.
 pub const MAX_DATA: usize = 20_000;
 
@@ -299,6 +303,32 @@ impl Document {
             return bad(
                 "Las columnas de datos del proyecto no tienen la misma longitud.",
                 "The data columns of the project have different lengths.",
+            );
+        }
+        let long = |t: &str, max: usize| t.len() > max && t.chars().count() > max;
+        let texts = (s.inputs.iter().chain(&s.fixed).map(|i| &i.name))
+            .chain(s.gases.iter().map(|g| &g.name))
+            .chain(&s.excluded)
+            .chain(
+                s.custom
+                    .iter()
+                    .flat_map(|c| [&c.name, &c.reaction, &c.source]),
+            )
+            .chain(self.titration.setup.titrant.iter().map(|i| &i.name))
+            .chain(self.kinetics.data.iter().map(|e| &e.name))
+            .chain((self.kinetics.data.iter()).flat_map(|e| e.series.iter().map(|s| &s.species)))
+            .chain([
+                &self.thermo.equation,
+                &self.calc.formula,
+                &self.calc.equation,
+            ]);
+        if long(&self.title, MAX_TITLE)
+            || long(&self.notes, MAX_NOTES)
+            || texts.into_iter().any(|t| long(t, MAX_TEXT))
+        {
+            return bad(
+                "Un texto del proyecto es demasiado largo: el título admite 200 caracteres, las notas 20 000 y los demás 2000.",
+                "A text of the project is too long: the title takes 200 characters, the notes 20,000 and the others 2000.",
             );
         }
         if self.kinetics.setup.reactions.len() > 20_000 {

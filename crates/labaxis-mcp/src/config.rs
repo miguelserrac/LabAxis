@@ -1,7 +1,8 @@
 //! Configuración persistente del servidor, compartida con el puente stdio.
 
+use labaxis_core::{project::write_atomic, Msg};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PORT: u16 = 47861;
 
@@ -15,6 +16,9 @@ pub struct McpConfig {
     /// Carpetas en las que pueden leer y escribir los clientes; vacío admite
     /// cualquier ruta local.
     pub folders: Vec<PathBuf>,
+    /// El archivo guardado no se entiende.
+    #[serde(skip)]
+    pub damaged: bool,
 }
 
 impl Default for McpConfig {
@@ -24,6 +28,7 @@ impl Default for McpConfig {
             port: DEFAULT_PORT,
             token: String::new(),
             folders: Vec::new(),
+            damaged: false,
         }
     }
 }
@@ -49,17 +54,32 @@ impl McpConfig {
         config_dir().join("mcp.json")
     }
 
-    /// Lee la configuración guardada; si falta o está dañada, usa los valores por defecto.
+    /// Lee la configuración guardada; si no hay, usa los valores por defecto.
     pub fn load() -> Self {
-        std::fs::read(Self::path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        Self::load_from(&Self::path())
     }
 
-    pub fn save(&self) -> std::io::Result<()> {
-        std::fs::create_dir_all(config_dir())?;
-        std::fs::write(Self::path(), serde_json::to_vec_pretty(self)?)
+    fn load_from(p: &Path) -> Self {
+        // Sin saber qué token y qué carpetas se habían puesto, no se abre.
+        let closed = || Self {
+            enabled: false,
+            damaged: true,
+            ..Self::default()
+        };
+        match std::fs::read(p) {
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|_| closed()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(_) => closed(),
+        }
+    }
+
+    pub fn save(&self) -> Result<(), Msg> {
+        // Si no se puede crear la carpeta, falla la escritura y se dice.
+        let _ = std::fs::create_dir_all(config_dir());
+        write_atomic(
+            &Self::path(),
+            &serde_json::to_vec_pretty(self).unwrap_or_default(),
+        )
     }
 
     pub fn url(&self) -> String {
@@ -85,4 +105,28 @@ impl McpConfig {
 fn pretty(server: serde_json::Value) -> String {
     let v = serde_json::json!({ "mcpServers": { "labaxis": server } });
     serde_json::to_string_pretty(&v).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_file_closes_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("mcp.json");
+        assert_eq!(McpConfig::load_from(&p), McpConfig::default());
+        let c = McpConfig {
+            token: "x".into(),
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&c).unwrap();
+        std::fs::write(&p, &text).unwrap();
+        assert_eq!(McpConfig::load_from(&p), c);
+        for bad in [&text[..text.len() - 3], &text.replace("47861", "478610")] {
+            std::fs::write(&p, bad).unwrap();
+            let c = McpConfig::load_from(&p);
+            assert!(!c.enabled && c.damaged, "{bad}");
+        }
+    }
 }

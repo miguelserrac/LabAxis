@@ -3,7 +3,12 @@
 use crate::Document;
 use labaxis_chem::Msg;
 use serde::{Deserialize, Serialize};
-use std::{io::Write, path::Path};
+use std::{
+    io::Write,
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
+    time::SystemTime,
+};
 
 pub const SCHEMA: &str = "labaxis.project";
 pub const SCHEMA_VERSION: u32 = 1;
@@ -84,6 +89,22 @@ pub fn load(path: &Path) -> Result<Document, Msg> {
     from_json(&text)
 }
 
+/// Fecha y tamaño de un archivo, para saber si otro lo ha cambiado.
+pub type Stamp = (SystemTime, u64);
+
+pub fn stamp(path: &Path) -> Option<Stamp> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+fn too_big(max: u64) -> Msg {
+    Msg::new(
+        "too_big",
+        format!("El archivo supera el máximo de {} MB.", max >> 20),
+        format!("The file exceeds the maximum of {} MB.", max >> 20),
+    )
+}
+
 /// Texto UTF-8 de un archivo, sin marca de orden de bytes.
 pub fn read_text(path: &Path, max: u64) -> Result<String, Msg> {
     let io = |e: std::io::Error| {
@@ -95,11 +116,7 @@ pub fn read_text(path: &Path, max: u64) -> Result<String, Msg> {
     };
     let size = std::fs::metadata(path).map_err(io)?.len();
     if size > max {
-        return Err(Msg::new(
-            "too_big",
-            format!("El archivo supera el máximo de {} MB.", max >> 20),
-            format!("The file exceeds the maximum of {} MB.", max >> 20),
-        ));
+        return Err(too_big(max));
     }
     let bytes = std::fs::read(path).map_err(io)?;
     let text = String::from_utf8(bytes).map_err(|_| {
@@ -115,7 +132,12 @@ pub fn read_text(path: &Path, max: u64) -> Result<String, Msg> {
 pub fn save(path: &Path, doc: &Document) -> Result<(), Msg> {
     let text = to_json(doc);
     // Mejor avisar ahora que descubrir después que el archivo no se abre.
-    from_json(&text).map_err(|e| {
+    let whole = if text.len() as u64 > MAX_BYTES {
+        Err(too_big(MAX_BYTES))
+    } else {
+        from_json(&text)
+    };
+    whole.map_err(|e| {
         Msg::new(
             "unsaveable",
             format!(
@@ -141,10 +163,13 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Msg> {
         )
     };
     let name = path.file_name().ok_or_else(|| failed(String::new()))?;
+    // Dos escrituras a la vez no deben compartir el temporal.
+    static COUNT: AtomicU64 = AtomicU64::new(0);
     let tmp = path.with_file_name(format!(
-        ".{}.{}.tmp",
+        ".{}.{}-{}.tmp",
         name.to_string_lossy(),
-        std::process::id()
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
     ));
     let write = || -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
@@ -189,7 +214,34 @@ mod tests {
         doc = Document::default();
         doc.kinetics.setup.reactions = "A -> B ; k\n".repeat(3000);
         assert_eq!(save(&p, &doc).unwrap_err().code, "unsaveable");
+        doc = Document::default();
+        doc.notes = "x".repeat(17 << 20);
+        assert_eq!(save(&p, &doc).unwrap_err().code, "unsaveable");
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn writes_at_once_do_not_mix() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.labaxis");
+        let write = |title: &str| {
+            let doc = Document {
+                title: title.into(),
+                ..Default::default()
+            };
+            for _ in 0..30 {
+                // En Windows el destino puede estar ocupado un instante.
+                let _ = save(&p, &doc);
+            }
+            save(&p, &doc)
+        };
+        std::thread::scope(|s| {
+            let other = s.spawn(|| write("b"));
+            let mine = write("a");
+            assert!(mine.is_ok() || other.join().unwrap().is_ok());
+        });
+        assert!(["a", "b"].contains(&load(&p).unwrap().title.as_str()));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

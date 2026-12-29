@@ -62,7 +62,7 @@ fn reaction(c: &Ctx, a: ReactionArgs) -> Res {
     if b.thermo.equation.is_empty() {
         return Err("Give the reaction, such as \"H+ + OH- = H2O(l)\".".into());
     }
-    let (r, good) = propose(c, "reaction_thermo", &old, &b, Slot::Reaction)?;
+    let (r, good) = propose(c, &b, Slot::Reaction)?;
     let found = match r.get(&Slot::Reaction).map(|o| &**o) {
         Some(Outcome::Reaction(x)) => x.value.as_ref(),
         _ => None,
@@ -97,6 +97,7 @@ fn reaction(c: &Ctx, a: ReactionArgs) -> Res {
     if x.nbs.is_some() {
         v["nbs_source"] = NBS.into();
     }
+    commit(c, "reaction_thermo", &old, &b)?;
     Ok(Out::new(answer(&r, v), x.equation.clone()))
 }
 
@@ -170,14 +171,15 @@ fn vant_hoff(c: &Ctx, a: HoffArgs) -> Res {
         b.views.remove(&Module::Thermo);
     }
     if b.thermo.kind == ThermoKind::Fit {
-        let (r, good) = propose(c, "vant_hoff", &old, &b, Slot::ThermoFit)?;
+        let (r, good) = propose(c, &b, Slot::ThermoFit)?;
         let (true, Some(f)) = (good, fit::value(&r, Slot::ThermoFit)) else {
             return Ok(unsolved(&r));
         };
         let v = fit::describe(&b, &r, f, &a.page)?;
+        commit(c, "vant_hoff", &old, &b)?;
         return Ok(Out::new(answer(&r, v), fit::line(f)));
     }
-    let (r, good) = propose(c, "vant_hoff", &old, &b, Slot::Temperatures)?;
+    let (r, good) = propose(c, &b, Slot::Temperatures)?;
     let (true, Some(t)) = (good, show::find(&b, &r, "temperatures")) else {
         return Ok(unsolved(&r));
     };
@@ -194,6 +196,7 @@ fn vant_hoff(c: &Ctx, a: HoffArgs) -> Res {
     };
     merge(&mut v, summary(&wide));
     v["points"] = page(&t, &a.page)?;
+    commit(c, "vant_hoff", &old, &b)?;
     Ok(Out::new(
         answer(&r, v),
         format!("{} to {} °C", num(k.from), num(k.to)),

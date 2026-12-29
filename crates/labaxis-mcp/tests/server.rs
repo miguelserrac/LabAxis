@@ -4,7 +4,7 @@
 use labaxis_core::{
     examples,
     jobs::{self, Results, Slot},
-    project, table, Document, Lang, Module, Outcome,
+    project, table, Command, Document, Lang, Module, Msg, Outcome, Session,
 };
 use labaxis_mcp::{
     tools::{self, Ctx, Effect},
@@ -549,7 +549,7 @@ fn from_a_search_to_a_picture() {
     let asked = r.hub.requests.lock();
     assert!(asked
         .iter()
-        .any(|q| matches!(q, Request::Notice(t) if t.starts_with("define_system"))));
+        .any(|q| matches!(q, Request::Notice { text, step: Some(_) } if text.starts_with("define_system"))));
 }
 
 /// Lo que recibe el cliente es lo mismo que calcula el motor para la ventana.
@@ -1020,6 +1020,138 @@ fn iron(r: &Rig) {
     );
 }
 
+/// Llamada sin tiempo para un cálculo largo.
+fn briefly(r: &Rig) -> Ctx {
+    let ctl = Control::default().limited(Duration::from_millis(50));
+    Ctx::new(r.hub.clone(), Arc::new(Plain), Vec::new(), ctl)
+}
+
+fn find(tool: &str) -> &'static tools::Tool {
+    tools::catalog().iter().find(|t| t.name == tool).unwrap()
+}
+
+#[test]
+fn a_change_without_its_calculation_is_told() {
+    let r = start(McpConfig::default());
+    iron(&r);
+    let mut d = (*r.doc()).clone();
+    d.module = Module::Diagrams;
+    d.diagrams.kind = labaxis_core::document::DiagramKind::Pourbaix;
+    d.diagrams.pourbaix.element = "Fe".into();
+    d.diagrams.pourbaix.resolution = 1024;
+    d.diagrams.pourbaix.ph = [-3.0, 17.0];
+    let m = Msg::new("x", "x", "x");
+    let set = Command::Document(Box::new(d));
+    r.hub.session.lock().execute(set, m.clone());
+    let notes = Command::Notes("x".into());
+    r.hub.session.lock().execute(notes, m);
+    let v = tools::call(&briefly(&r), find("undo"), json!({}))
+        .unwrap()
+        .value;
+    assert_eq!(v["status"], "warnings");
+    assert_eq!(v["warnings"][0]["code"], "not_calculated");
+    assert_eq!(r.doc().notes, "");
+}
+
+#[test]
+fn newer_changes_win() {
+    let r = start(McpConfig::default());
+    iron(&r);
+    // El usuario cambia el diagrama mientras se calcula.
+    let c = Ctx::new(
+        r.hub.clone(),
+        Arc::new(Plain),
+        Vec::new(),
+        Control::default(),
+    );
+    let args = json!({ "element": "Fe", "resolution": 256 });
+    std::thread::scope(|s| {
+        let job = s.spawn(|| tools::call(&c, find("pourbaix_diagram"), args.clone()));
+        let mut points = 100;
+        while !job.is_finished() {
+            points += 1;
+            let mut g = r.doc().diagrams.clone();
+            g.curves.points = points;
+            let m = Msg::new("x", "x", "x");
+            r.hub.session.lock().execute(Command::Diagrams(g), m);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let done = job.join().unwrap();
+        assert!(done.unwrap_err().contains("The user changed"));
+    });
+    assert!(r.doc().diagrams.curves.points > 100);
+    assert_eq!(r.doc().diagrams.kind, Default::default());
+    // O abre otro proyecto con lo mismo.
+    let c = Ctx::new(
+        r.hub.clone(),
+        Arc::new(Plain),
+        Vec::new(),
+        Control::default(),
+    );
+    let same = (*r.doc()).clone();
+    *r.hub.session.lock() = Session::new(same);
+    let e = tools::call(&c, find("update_system"), json!({ "ph": 3 })).unwrap_err();
+    assert!(e.contains("The user changed"), "{e}");
+}
+
+#[test]
+fn long_arguments_stay_bounded() {
+    let r = start(McpConfig::default());
+    r.ok("define_system", acetic());
+    let v = r.ok(
+        "speciation_diagram",
+        json!({ "quantity": "log_c", "series": vec!["H+"; 5000] }),
+    );
+    assert_eq!(len(&v["points"]["columns"]), 2);
+    let e = r.bad("get_reaction", json!({ "name": "x".repeat(1_000_000) }));
+    assert!(e.len() < 20_000);
+    assert!(r.hub.log.lock().iter().all(|e| e.detail.len() < 2100));
+    let doc = r.doc();
+    let mut a = acetic();
+    a["title"] = "x".repeat(300).into();
+    assert!(r.bad("define_system", a).contains("too long"));
+    // Los errores de la página no dejan el cambio hecho.
+    for (tool, args) in [
+        (
+            "speciation_diagram",
+            json!({ "quantity": "fraction", "series": ["XX"] }),
+        ),
+        ("speciation_diagram", json!({ "points": 50, "limit": 501 })),
+        (
+            "simulate_titration",
+            json!({ "titrant": soda(), "limit": 501 }),
+        ),
+        ("vant_hoff", json!({ "log_k": 3, "limit": 501 })),
+        (
+            "define_kinetics",
+            json!({ "reactions": ["A -> B ; k"], "constants": [{ "name": "k", "value": 1 }],
+                    "initial": [{ "name": "A", "concentration_mol_l": 1 }], "series": ["ZZ"] }),
+        ),
+    ] {
+        r.bad(tool, args);
+        assert!(Arc::ptr_eq(&doc, &r.doc()), "{tool}");
+    }
+}
+
+#[test]
+fn a_file_changed_by_another_is_not_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.labaxis");
+    let r = start(McpConfig::default());
+    r.ok("define_system", acetic());
+    r.ok("save_project", json!({ "path": p }));
+    r.ok("save_project", json!({}));
+    let other = Document {
+        title: "other".into(),
+        ..Default::default()
+    };
+    project::save(&p, &other).unwrap();
+    assert!(r.bad("save_project", json!({})).contains("overwrite"));
+    assert_eq!(project::load(&p).unwrap(), other);
+    r.ok("save_project", json!({ "overwrite": true }));
+    assert_eq!(project::load(&p).unwrap().system.inputs.len(), 1);
+}
+
 #[test]
 fn long_calculations_stop() {
     let r = start(McpConfig::default());
@@ -1040,16 +1172,8 @@ fn long_calculations_stop() {
     assert!(t.elapsed() < Duration::from_secs(10));
     assert!(Arc::ptr_eq(&doc, &r.doc()));
     // Al agotarse el tiempo tampoco cambia nada.
-    let c = Ctx {
-        hub: r.hub.clone(),
-        host: Arc::new(Plain),
-        folders: Vec::new(),
-        ctl: Control::default().limited(Duration::from_millis(50)),
-    };
-    let tool = tools::catalog()
-        .iter()
-        .find(|t| t.name == "pourbaix_diagram")
-        .unwrap();
+    let c = briefly(&r);
+    let tool = find("pourbaix_diagram");
     let e = tools::call(&c, tool, heavy()).unwrap_err();
     assert!(e.contains("longer"), "{e}");
     assert!(Arc::ptr_eq(&doc, &r.doc()));

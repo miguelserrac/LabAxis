@@ -146,7 +146,7 @@ fn indicator(text: &str) -> Result<Option<String>, String> {
             .find(|i| fold(i.en).starts_with(&q) || fold(i.es).starts_with(&q))
     });
     match found {
-        Some(i) => Ok(Some(i.es.to_owned())),
+        Some(i) => Ok(Some(i.en.to_owned())),
         None => {
             let list: Vec<&str> = all.iter().map(|i| i.en).collect();
             Err(format!(
@@ -184,7 +184,7 @@ fn simulate(c: &Ctx, a: SimulateArgs) -> Res {
     if let Some(p) = a.panel {
         b.titration.companion = p.into();
     }
-    let (r, good) = propose(c, "simulate_titration", &old, &b, Slot::Titration)?;
+    let (r, good) = propose(c, &b, Slot::Titration)?;
     let curve = match r.get(&Slot::Titration).map(|o| &**o) {
         Some(Outcome::Titration(x)) => x.value.as_ref(),
         _ => None,
@@ -240,6 +240,7 @@ fn simulate(c: &Ctx, a: SimulateArgs) -> Res {
             v["species_points"] = page(&t, &a.page)?;
         }
     }
+    commit(c, "simulate_titration", &old, &b)?;
     Ok(Out::new(answer(&r, v), detail))
 }
 
@@ -250,8 +251,7 @@ pub(super) fn describe(t: &Titration) -> Value {
         Signal::Potential => ("potential", None),
         Signal::Free(s) => ("p_free", Some(s)),
     };
-    let shown = t.indicator.as_deref();
-    let shown = indicators().iter().find(|i| Some(i.es) == shown);
+    let shown = t.indicator.as_deref().and_then(labaxis_data::indicator);
     json!({
         "sample_volume_ml": t.volume,
         "titrant": t.titrant.iter()

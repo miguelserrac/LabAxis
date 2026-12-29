@@ -3,6 +3,7 @@
 use crate::{
     app::{App, Cmd, Start},
     drawer::Tab,
+    forms::Part,
     pick::CHOICE,
     raster::Soft,
     settings::Settings,
@@ -453,4 +454,289 @@ fn dialog_shots() {
         let png = w.s.image(back).png().unwrap();
         std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
     }
+}
+
+/// Lo que haría un cliente MCP con la misma sesión.
+fn mcp(w: &Window, tool: &str, args: serde_json::Value) {
+    use labaxis_mcp::tools;
+    let host = std::sync::Arc::new(crate::remote::Remote(w.app.look.clone()));
+    let c = tools::Ctx::new(w.app.hub.clone(), host, Vec::new(), Default::default());
+    let t = tools::catalog().iter().find(|t| t.name == tool).unwrap();
+    tools::call(&c, t, args).unwrap();
+}
+
+fn change(w: &Window, c: Command) {
+    let m = Msg::new("x", "Cambio", "Change");
+    w.app.hub.session.lock().execute(c, m);
+}
+
+#[test]
+fn each_selector_changes_only_its_own() {
+    use labaxis_solve::system::{Pe, Ph};
+    for (lang, word) in [(Lang::Es, "Fijo"), (Lang::En, "Fixed")] {
+        let d = examples::find("acetic_acid").unwrap().build(lang);
+        let mut w = Window::new(Some(d), [1440.0, 900.0], false, lang);
+        w.app.forms.show(Module::Equilibrium, Part::Conditions);
+        w.settle();
+        w.click(word);
+        let s = w.app.doc.system.clone();
+        assert_eq!((s.ph, s.pe), (Ph::Fixed(7.0), Pe::Off));
+        let last = w.s.texts.iter().rev().find(|t| t.1 == word).unwrap();
+        let at = last.0.center();
+        w.click_at(at);
+        let s = w.app.doc.system.clone();
+        assert_eq!((s.ph, s.pe), (Ph::Fixed(7.0), Pe::Fixed(4.0)));
+        assert!(!w.sees("widget ID"));
+    }
+}
+
+#[test]
+fn a_new_window_inherits_the_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.labaxis");
+    project::save(&p, &Document::default()).unwrap();
+    let mut s = labaxis_core::Session::open(Document::default(), p.clone());
+    let m = Msg::new("t", "Título", "Title");
+    s.execute(Command::Title("sin guardar".into()), m);
+    let start = Start {
+        open: Some(p),
+        ..Start::default()
+    };
+    *start.heir.lock() = Some(crate::revive::Heir {
+        session: s,
+        ..Default::default()
+    });
+    let soft = Soft::new([1000.0, 700.0], 1.0, false, Settings::default().accent);
+    let app = App::new(&soft.ctx, Settings::default(), start);
+    assert_eq!(app.doc.title, "sin guardar");
+    assert!(app.hub.session.lock().is_dirty());
+}
+
+/// Escribe al final del mecanismo sin esperar a que se confirme.
+fn write_mechanism(w: &mut Window, text: &str) {
+    let at = w.s.texts.iter().find(|t| t.1.contains("->")).unwrap().0;
+    w.click_at(at.center());
+    w.key(Key::End, Modifiers::COMMAND);
+    w.send(vec![Event::Text(text.into())]);
+}
+
+fn press(w: &mut Window, key: Key, modifiers: Modifiers) {
+    for pressed in [true, false] {
+        w.send(vec![Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        }]);
+    }
+}
+
+#[test]
+fn half_written_texts_are_not_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.labaxis");
+    // Guardar o cambiar de módulo confirma antes lo escrito.
+    for module in [false, true] {
+        let mut w = Window::example("arrhenius_fit");
+        w.app.forms.show(Module::Kinetics, Part::Main);
+        w.settle();
+        write_mechanism(&mut w, "\nX -> Y ; k9");
+        assert!(!w.app.doc.kinetics.setup.reactions.contains("k9"));
+        if module {
+            press(&mut w, Key::Num1, Modifiers::COMMAND);
+        }
+        CHOICE.set(Some(p.clone()));
+        w.key(Key::S, Modifiers::COMMAND);
+        let d = project::load(&p).unwrap();
+        assert!(d.kinetics.setup.reactions.contains("k9"));
+        assert!(!w.app.hub.session.lock().is_dirty());
+        assert_eq!(w.app.doc.module == Module::Equilibrium, module);
+    }
+    // Cambiar de pestaña, también.
+    let mut w = Window::example("arrhenius_fit");
+    w.app.forms.show(Module::Kinetics, Part::Main);
+    w.settle();
+    write_mechanism(&mut w, "\nX -> Y ; k9");
+    let at = w.find("Ajuste").unwrap();
+    w.click_at(at);
+    assert!(w.app.doc.kinetics.setup.reactions.contains("k9"));
+    assert!(w.sees("Experimentos"));
+    // Un cliente MCP que toca otra cosa no borra lo que se escribe; Ctrl+Z es del
+    // campo y no del documento.
+    let mut w = Window::example("arrhenius_fit");
+    change(&w, Command::Notes("mías".into()));
+    w.app.forms.show(Module::Kinetics, Part::Main);
+    w.settle();
+    write_mechanism(&mut w, "\nX -> Y ; k9");
+    mcp(&w, "set_axes", serde_json::json!({ "legend": false }));
+    press(&mut w, Key::Z, Modifiers::COMMAND);
+    assert_eq!(w.app.hub.session.lock().doc().notes, "mías");
+    write_mechanism(&mut w, "\nX -> Y ; k8");
+    std::thread::sleep(Duration::from_millis(700));
+    w.settle();
+    assert!(w.app.doc.kinetics.setup.reactions.contains("k8"));
+}
+
+#[test]
+fn a_number_being_typed_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.labaxis");
+    let mut w = Window::example("acetic_acid");
+    w.click("0.1");
+    w.key(Key::A, Modifiers::COMMAND);
+    w.write("0.5");
+    assert_eq!(w.app.doc.system.inputs[0].total, 0.1);
+    CHOICE.set(Some(p.clone()));
+    w.key(Key::S, Modifiers::COMMAND);
+    assert_eq!(project::load(&p).unwrap().system.inputs[0].total, 0.5);
+}
+
+#[test]
+fn wrong_data_stay_in_the_field() {
+    let mut w = Window::example("acetic_titration");
+    let mut t = w.app.doc.titration.clone();
+    (t.data.v, t.data.y) = (vec![0.0, 1.0], vec![2.88, 3.5]);
+    change(&w, Command::Titration(t.clone()));
+    w.app.forms.show(Module::Titration, Part::Fit);
+    w.settle();
+    let at = w.s.texts.iter().find(|t| t.1.contains("2.88")).unwrap().0;
+    w.click_at(at.center());
+    w.key(Key::End, Modifiers::COMMAND);
+    w.write("\n2\t");
+    std::thread::sleep(Duration::from_millis(700));
+    w.settle();
+    assert!(w.app.notices.is_empty(), "a medio escribir no es un error");
+    w.write("x");
+    w.click("DATOS MEDIDOS");
+    assert!(w.app.notices.iter().any(|n| n.error));
+    let typed = |t: &(egui::Rect, String)| t.1.contains('x') && t.1.contains("2.88");
+    assert!(w.s.texts.iter().any(typed));
+    assert_eq!(w.app.doc.titration.data, t.data);
+}
+
+#[test]
+fn looking_at_a_form_changes_nothing() {
+    use labaxis_solve::{
+        kinetics::Law,
+        system::{Input, Ph},
+    };
+    for id in ["acetic_titration", "arrhenius_fit"] {
+        let mut d = examples::find(id).unwrap().build(Lang::Es);
+        // Valores que un cliente MCP puede poner y los controles no alcanzan.
+        d.thermo.curve.reference = 350.0;
+        d.thermo.curve.to = 400.0;
+        d.kinetics.setup.celsius = 500.0;
+        d.kinetics.setup.end = 1e-13;
+        if let Some(r) = d.kinetics.setup.rates.first_mut() {
+            r.law = Law::Arrhenius { a: 1.0, ea: 2000.0 };
+            d.kinetics.params.clear();
+        }
+        d.system.ph = Ph::Fixed(17.5);
+        d.system.fixed.push(Input {
+            name: "Cl-".into(),
+            total: 4.0,
+        });
+        d.diagrams.pourbaix.eh = [-4.0, 4.0];
+        d.diagrams.curves.from = -45.0;
+        d.calc.factor = 1e7;
+        d.calc.preparation.purity = 1e-4;
+        for m in Module::ALL {
+            d.module = m;
+            let mut w = Window::new(Some(d.clone()), [1000.0, 700.0], false, Lang::Es);
+            for p in [
+                Part::Main,
+                Part::Solution,
+                Part::Conditions,
+                Part::Constants,
+                Part::Fit,
+            ] {
+                w.app.forms.show(m, p);
+                w.send(Vec::new());
+                w.send(Vec::new());
+                assert_eq!(*w.app.doc, d, "{id} {m:?} {p:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn undo_is_offered_only_for_the_last_step() {
+    let mut w = Window::example("acetic_acid");
+    change(&w, Command::Notes("mías".into()));
+    mcp(&w, "set_axes", serde_json::json!({ "legend": false }));
+    w.settle();
+    assert!(w.sees("MCP · set_axes") && w.find("Deshacer").is_none());
+    let salt =
+        serde_json::json!({ "substances": [{ "name": "NaCl", "concentration_mol_l": 0.1 }] });
+    mcp(&w, "define_system", salt.clone());
+    w.settle();
+    w.click("Deshacer");
+    assert_eq!(w.app.doc.system.inputs[0].name, "CH3COOH");
+    assert_eq!(w.app.doc.notes, "mías");
+    mcp(&w, "define_system", salt);
+    change(&w, Command::Notes("otras".into()));
+    w.settle();
+    assert!(w.find("Deshacer").is_none());
+}
+
+#[test]
+fn constants_are_never_from_another_calculation() {
+    let mut w = Window::example("acetic_acid");
+    w.app.exec(Cmd::Show(Tab::Constants));
+    w.settle();
+    assert!(w.sees("Constantes usadas (2)"));
+    let mut d = examples::find("iron_pourbaix").unwrap().build(Lang::Es);
+    d.diagrams.pourbaix.resolution = 1024;
+    change(&w, Command::Document(Box::new(d)));
+    w.send(Vec::new());
+    std::thread::sleep(Duration::from_millis(300));
+    w.send(Vec::new());
+    if w.app.engine.busy() {
+        assert!(!w.sees("Constantes usadas (") && !w.sees("Acetate"));
+    }
+}
+
+#[test]
+fn dialogs_respect_what_others_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.labaxis");
+    let mut w = Window::example("acetic_acid");
+    w.app.exec(Cmd::Project);
+    w.settle();
+    change(&w, Command::Title("de MCP".into()));
+    w.settle();
+    w.click("Aceptar");
+    assert_eq!(w.app.doc.title, "de MCP");
+    // Otra ventana guarda en el mismo archivo.
+    CHOICE.set(Some(p.clone()));
+    w.key(Key::S, Modifiers::COMMAND);
+    change(&w, Command::Notes("mías".into()));
+    let other = Document {
+        title: "de la otra ventana".into(),
+        ..Default::default()
+    };
+    project::save(&p, &other).unwrap();
+    w.key(Key::S, Modifiers::COMMAND);
+    assert!(w.sees("El archivo ha cambiado en el disco"));
+    w.click("Cancelar");
+    assert_eq!(project::load(&p).unwrap(), other);
+    w.key(Key::S, Modifiers::COMMAND);
+    w.click("Sustituir");
+    assert_eq!(project::load(&p).unwrap().notes, "mías");
+    assert!(!w.app.hub.session.lock().is_dirty());
+}
+
+#[test]
+fn an_example_follows_the_language() {
+    let mut w = Window::example("acetic_acid");
+    w.app.exec(Cmd::Lang(Lang::En));
+    w.settle();
+    let en = examples::find("acetic_acid").unwrap().build(Lang::En);
+    assert_eq!((&w.app.doc.title, &w.app.doc.notes), (&en.title, &en.notes));
+    assert!(!w.app.hub.session.lock().is_dirty());
+    change(&w, Command::Title("mío".into()));
+    w.app.exec(Cmd::Lang(Lang::Es));
+    w.settle();
+    assert_eq!(w.app.doc.title, "mío");
 }

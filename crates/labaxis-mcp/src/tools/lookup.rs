@@ -276,7 +276,7 @@ fn provenance(c: &Ctx, a: ProvenanceArgs) -> Res {
             let mut v = constant(c);
             v["original_temperature_c"] = recorded(c.celsius);
             v["original_ionic_strength_mol_l"] = recorded(c.ionic);
-            v["source_delta_h"] = if c.delta_h.is_some() { json!(cite(&c.source_h, Lang::En)) }
+            v["source_delta_h"] = if c.delta_h.is_some() { json!(labaxis_core::table::cite_of(c, &c.source_h, Lang::En)) }
                                   else { NOT_RECORDED.into() };
             v
         }).collect::<Vec<_>>(),

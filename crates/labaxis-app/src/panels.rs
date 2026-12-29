@@ -649,6 +649,7 @@ impl App {
         let t = Tokens::current(&ctx, self.settings.dark);
         let l = self.lang();
         let screen = ctx.content_rect();
+        let last = self.hub.session.lock().last_step();
         let mut undo = false;
         let mut close = None;
         Area::new(Id::unique("notices"))
@@ -675,7 +676,8 @@ impl App {
                                     ui.set_max_width(room.max(120.0));
                                     ui.add(text);
                                 });
-                                if n.undo && link(ui, l.t("Deshacer", "Undo")) {
+                                let own = n.undo.is_some() && n.undo == last;
+                                if own && link(ui, l.t("Deshacer", "Undo")) {
                                     undo = true;
                                     close = Some(i);
                                 }

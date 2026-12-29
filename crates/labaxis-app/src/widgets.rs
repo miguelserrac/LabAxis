@@ -286,7 +286,7 @@ pub fn elide(
 pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, value: &mut T, items: &[(T, &str)]) -> bool {
     let t = Tokens::of(ui);
     let mut changed = false;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+    let (rect, own) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
     ui.painter().rect(
         rect,
         RADIUS,
@@ -297,11 +297,7 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, value: &mut T, items: &[(T, &
     let w = rect.width() / items.len() as f32;
     for (i, (v, label)) in items.iter().enumerate() {
         let cell = Rect::from_min_size(rect.min + vec2(w * i as f32, 0.0), vec2(w, rect.height()));
-        let r = ui.interact(
-            cell,
-            ui.scope_id().with(("seg", rect.min.x as i32, *label)),
-            Sense::click(),
-        );
+        let r = ui.interact(cell, own.id.with(i), Sense::click());
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, *v == *value, *label));
         let on = *v == *value;
         if on {

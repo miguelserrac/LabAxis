@@ -131,7 +131,10 @@ impl App {
                     } else {
                         match import::pairs(&text) {
                             Ok(d) => t.data = d,
-                            Err(e) => self.error(e.text(l).to_owned()),
+                            Err(e) => {
+                                self.keep_text(ui, "data", &text);
+                                self.error(e.text(l).to_owned());
+                            }
                         }
                     }
                 }

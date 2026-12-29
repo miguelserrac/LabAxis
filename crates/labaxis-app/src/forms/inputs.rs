@@ -11,7 +11,7 @@ use egui::{
     TextEdit, Ui,
 };
 use labaxis_chem::units::{self, Unit};
-use labaxis_core::Lang;
+use labaxis_core::{document::MAX_TEXT, Lang};
 use labaxis_data::{base, fold, reagents, Kind};
 use std::{
     collections::HashMap,
@@ -23,8 +23,32 @@ use std::{
 #[derive(Clone, Debug)]
 pub struct Draft {
     text: String,
-    /// Último cambio.
+    /// Valor del documento cuando se empezó a escribir.
+    from: String,
+    /// Último cambio sin confirmar.
     at: Option<Instant>,
+    /// Ya se intentó y no valía: se deja a la vista para corregirlo.
+    refused: bool,
+}
+
+impl Draft {
+    fn new(text: String) -> Draft {
+        Draft {
+            from: text.clone(),
+            text,
+            at: None,
+            refused: false,
+        }
+    }
+
+    pub fn pending(&self) -> bool {
+        self.at.is_some()
+    }
+}
+
+/// Fotograma en que se escribía por última vez en un campo de número.
+pub fn typing() -> Id {
+    Id::unique("typing")
 }
 
 /// Pausa tras la que se confirma un texto.
@@ -109,6 +133,8 @@ impl<'a> Num<'a> {
             DragValue::new(value)
                 .speed(speed)
                 .range(self.range)
+                // Un valor de fuera, puesto por un cliente MCP, no cambia al mirarlo.
+                .clamp_existing_to_range(false)
                 .update_while_editing(false)
                 .custom_formatter(move |x, _| {
                     if suffix.is_empty() {
@@ -119,6 +145,10 @@ impl<'a> Num<'a> {
                 })
                 .custom_parser(move |s| read(s, units, suffix)),
         );
+        if r.has_focus() {
+            let now = ui.ctx().cumulative_frame_nr();
+            ui.ctx().data_mut(|d| d.insert_temp(typing(), now));
+        }
         // Al salir sin cambiar nada no se pierden las cifras que no se muestran.
         if (*value - old).abs() <= 1e-7 * old.abs() {
             *value = old;
@@ -158,29 +188,36 @@ fn read(s: &str, set: &[Unit], suffix: &str) -> Option<f64> {
     labaxis_chem::num::parse(&s[..cut]).map(|x| x * u.factor)
 }
 
-/// Campo de texto que confirma al salir, con Intro o al parar de escribir.
-pub fn text(
+/// Filas desde las que un campo es una tabla de datos: a medio escribir no es
+/// válida, así que solo se lee al salir.
+const TABLE: usize = 8;
+
+/// Campo de texto que confirma al salir, con Intro o al parar de escribir. Con
+/// `now` confirma ya lo que tenga pendiente.
+fn text(
     drafts: &mut HashMap<Id, Draft>,
     ui: &mut Ui,
     id: &str,
     value: &mut String,
     hint: &str,
     rows: usize,
+    now: bool,
 ) -> bool {
     let id = ui.scope_id().with(id);
-    let d = drafts.entry(id).or_insert_with(|| Draft {
-        text: value.clone(),
-        at: None,
-    });
-    if d.at.is_none() && d.text != *value {
-        d.text.clone_from(value);
+    let d = drafts
+        .entry(id)
+        .or_insert_with(|| Draft::new(value.clone()));
+    let kept = (d.pending() || d.refused) && d.from == *value;
+    if !kept && (d.text != *value || d.from != *value) {
+        // El documento ha cambiado por debajo: su valor manda.
+        *d = Draft::new(value.clone());
     }
     let edit = if rows > 1 {
         TextEdit::multiline(&mut d.text)
             .desired_rows(rows)
             .font(theme::mono(12.0))
     } else {
-        TextEdit::singleline(&mut d.text)
+        TextEdit::singleline(&mut d.text).char_limit(MAX_TEXT)
     };
     let r = ui.add(
         edit.id(id)
@@ -190,15 +227,20 @@ pub fn text(
     );
     if r.changed() {
         d.at = Some(Instant::now());
+        d.refused = false;
     }
     let Some(at) = d.at else { return false };
-    if r.lost_focus() || at.elapsed() >= PAUSE {
+    let still = rows < TABLE && at.elapsed() >= PAUSE;
+    if r.lost_focus() || now || still {
         d.at = None;
         let new = *value != d.text;
         value.clone_from(&d.text);
         return new;
     }
-    ui.ctx().request_repaint_after(PAUSE - at.elapsed());
+    if rows < TABLE {
+        let left = PAUSE.saturating_sub(at.elapsed());
+        ui.ctx().request_repaint_after(left);
+    }
     false
 }
 
@@ -270,17 +312,24 @@ impl App {
         hint: &str,
         rows: usize,
     ) -> bool {
-        text(&mut self.forms.drafts, ui, id, value, hint, rows)
+        let now = self.forms.flush;
+        text(&mut self.forms.drafts, ui, id, value, hint, rows, now)
+    }
+
+    /// Deja en un campo lo que se escribió y no se ha podido leer.
+    pub fn keep_text(&mut self, ui: &Ui, id: &str, typed: &str) {
+        let id = ui.scope_id().with(id);
+        if let Some(d) = self.forms.drafts.get_mut(&id) {
+            typed.clone_into(&mut d.text);
+            d.refused = true;
+        }
     }
 
     /// Buscador con sugerencias; devuelve lo elegido.
     pub fn picker(&mut self, ui: &mut Ui, id: &str, hint: &str, w: Wanted) -> Option<String> {
         let l = self.lang();
         let id = ui.scope_id().with(id);
-        let d = self.forms.drafts.entry(id).or_insert(Draft {
-            text: String::new(),
-            at: None,
-        });
+        let d = (self.forms.drafts.entry(id)).or_insert_with(|| Draft::new(String::new()));
         let r = ui.add(
             TextEdit::singleline(&mut d.text)
                 .id(id)

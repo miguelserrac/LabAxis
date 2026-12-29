@@ -45,11 +45,20 @@ pub fn sync(k: &mut KineticsSection) {
     let rates = m.constants.iter().map(rate).collect();
     let initial = m.species.iter().enumerate().map(start).collect();
     (s.rates, s.initial) = (rates, initial);
+    k.params
+        .retain(|p| !matches!(p, P::Initial(n) if !m.species.contains(n)));
+    match_laws(k);
+}
+
+/// Quita de lo que se ajusta los parámetros que no tiene la ley elegida.
+fn match_laws(k: &mut KineticsSection) {
+    let rates = &k.setup.rates;
+    let law = |n: &String| rates.iter().find(|r| r.name == *n).map(|r| r.law);
     k.params.retain(|p| match p {
-        P::Initial(n) => m.species.contains(n),
-        P::Rate(n) | P::Factor(n) | P::Energy(n) | P::Enthalpy(n) | P::Entropy(n) => {
-            m.constants.contains(n)
-        }
+        P::Initial(_) => true,
+        P::Rate(n) => matches!(law(n), Some(Law::Value(_))),
+        P::Factor(n) | P::Energy(n) => matches!(law(n), Some(Law::Arrhenius { .. })),
+        P::Enthalpy(n) | P::Entropy(n) => matches!(law(n), Some(Law::Eyring { .. })),
     });
 }
 
@@ -163,6 +172,7 @@ impl App {
             l.t("Tiempo en escala logarítmica", "Logarithmic time scale"),
         );
         if k != self.doc.kinetics {
+            match_laws(&mut k);
             self.edit(Command::Kinetics(k), "Mecanismo", "Mechanism", "mechanism");
         }
     }
@@ -275,11 +285,15 @@ impl App {
                 }
             }
         }
-        for i in &k.setup.initial {
-            list.push((
-                P::Initial(i.name.clone()),
-                format!("[{}]₀", pretty(&i.name)),
-            ));
+        let start = |n: &String| (P::Initial(n.clone()), format!("[{}]₀", pretty(n)));
+        list.extend(k.setup.initial.iter().map(|i| start(&i.name)));
+        for p in &k.params {
+            // Un cliente MCP puede ajustar una que empieza en cero sin declararla.
+            if let P::Initial(n) = p {
+                if !list.iter().any(|x| x.0 == *p) {
+                    list.push(start(n));
+                }
+            }
         }
         for (p, label) in &list {
             let mut on = k.params.contains(p);
@@ -290,8 +304,6 @@ impl App {
                 }
             }
         }
-        // Lo que ya no corresponde a la ley elegida no se puede ajustar.
-        k.params.retain(|p| list.iter().any(|x| x.0 == *p));
         let fit = self
             .engine
             .exact()

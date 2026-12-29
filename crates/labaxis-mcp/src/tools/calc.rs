@@ -62,7 +62,7 @@ fn settle(c: &Ctx, tool: &str, f: impl FnOnce(&mut CalcSection)) -> Res {
     let mut b = (*old).clone();
     b.module = Module::Calc;
     f(&mut b.calc);
-    let (r, good) = propose(c, tool, &old, &b, Slot::Calc)?;
+    let (r, good) = propose(c, &b, Slot::Calc)?;
     let found = match r.get(&Slot::Calc).map(|o| &**o) {
         Some(Outcome::Calc(x)) => x.value.as_ref(),
         _ => None,
@@ -71,6 +71,7 @@ fn settle(c: &Ctx, tool: &str, f: impl FnOnce(&mut CalcSection)) -> Res {
         return Ok(unsolved(&r));
     };
     let (v, detail) = describe(x);
+    commit(c, tool, &old, &b)?;
     Ok(Out::new(answer(&r, v), detail))
 }
 

@@ -51,6 +51,7 @@ pub enum Cmd {
     Lang(Lang),
     Left,
     Right,
+    Quit,
     Drawer,
     Show(Tab),
     Fit,
@@ -59,6 +60,30 @@ pub enum Cmd {
     Legend,
     /// Añade una sustancia a la disolución.
     Add(String),
+}
+
+impl Cmd {
+    /// No toca el documento ni lo que se ve de él: puede ir antes de lo que esté
+    /// a medio escribir.
+    fn is_apart(&self) -> bool {
+        matches!(
+            self,
+            Cmd::Palette
+                | Cmd::Settings
+                | Cmd::Shortcuts
+                | Cmd::Mcp
+                | Cmd::About
+                | Cmd::Theme
+                | Cmd::Lang(_)
+                | Cmd::Right
+                | Cmd::Drawer
+                | Cmd::Show(_)
+                | Cmd::Fit
+                | Cmd::ZoomIn
+                | Cmd::ZoomOut
+                | Cmd::Legend
+        )
+    }
 }
 
 /// Lo que se hará cuando se resuelvan los cambios sin guardar.
@@ -75,7 +100,8 @@ pub struct Notice {
     pub text: String,
     pub at: Instant,
     pub error: bool,
-    pub undo: bool,
+    /// Paso del historial que deshace; solo mientras sea el último.
+    pub undo: Option<u64>,
 }
 
 /// Duración visible de un aviso.
@@ -128,6 +154,8 @@ pub struct App {
     pub live: bool,
     /// Ya se ha comprobado que la ventana cabe en la pantalla.
     placed: bool,
+    /// En el siguiente fotograma se confirma lo escrito y después van las órdenes.
+    confirming: bool,
 }
 
 impl App {
@@ -185,10 +213,12 @@ impl App {
             leaving: false,
             live: start.live,
             placed: !start.live,
+            confirming: false,
         };
         app.apply_theme();
         ctx.set_zoom_factor(app.settings.scale);
         let heir = app.heir.lock().take();
+        let again = heir.is_some();
         if let Some(h) = heir {
             // La ventana anterior perdió la tarjeta gráfica: se sigue donde estaba.
             *app.hub.session.lock() = h.session;
@@ -208,9 +238,17 @@ impl App {
         }
         if app.live {
             app.restart_server();
+            if app.mcp.damaged {
+                let t = app.t(
+                    "La configuración de MCP está dañada y el servidor no se ha activado. Revísala en Conexión MCP.",
+                    "The MCP configuration is damaged and the server was not started. Check it in MCP connection.",
+                );
+                app.error(t.to_owned());
+            }
         }
         app.refresh();
-        if let Some(p) = start.open {
+        // Tras un fallo gráfico sigue lo que había, no lo que se abrió al arrancar.
+        if let Some(p) = start.open.filter(|_| !again) {
             app.open_path(&p);
         }
         app
@@ -238,16 +276,17 @@ impl App {
     }
 
     pub fn notify(&mut self, text: impl Into<String>) {
-        self.push_notice(text.into(), false, false);
+        self.push_notice(text.into(), false, None);
     }
 
     pub fn error(&mut self, text: impl Into<String>) {
-        self.push_notice(text.into(), true, false);
+        self.push_notice(text.into(), true, None);
     }
 
-    fn push_notice(&mut self, text: String, error: bool, undo: bool) {
-        // «Deshacer» quita el último cambio: solo puede ofrecerlo el último aviso.
-        self.notices.retain(|n| n.text != text && !(undo && n.undo));
+    fn push_notice(&mut self, text: String, error: bool, undo: Option<u64>) {
+        // Un cambio que se puede deshacer sustituye al aviso del anterior.
+        self.notices
+            .retain(|n| n.text != text && !(undo.is_some() && n.undo.is_some()));
         self.notices.push(Notice {
             text,
             at: Instant::now(),
@@ -316,7 +355,6 @@ impl App {
                     (None, true) => l.t("No hay nada que deshacer.", "Nothing to undo.").into(),
                     (None, false) => l.t("No hay nada que rehacer.", "Nothing to redo.").into(),
                 };
-                self.forms.reset();
                 self.notify(text);
             }
             Cmd::Module(m) => {
@@ -340,7 +378,8 @@ impl App {
                 self.settings.dark ^= true;
                 self.apply_theme();
             }
-            Cmd::Lang(l) => self.settings.lang = l,
+            Cmd::Lang(l) => self.set_lang(l),
+            Cmd::Quit => self.leave(Pending::Quit),
             Cmd::Left => self.settings.left ^= true,
             Cmd::Right => {
                 let room = self.ctx.content_rect().width();
@@ -375,6 +414,46 @@ impl App {
         }
     }
 
+    /// Cambia el idioma, también el del título y las notas de un ejemplo que
+    /// sigan como venían.
+    pub fn set_lang(&mut self, l: Lang) {
+        let old = std::mem::replace(&mut self.settings.lang, l);
+        let mut s = self.hub.session.lock();
+        if old == l || s.path.is_some() {
+            return;
+        }
+        let d = s.doc().clone();
+        let same = |e: &&examples::Example| {
+            let x = e.build(old);
+            x.title == d.title && x.notes == d.notes
+        };
+        if let Some(e) = examples::all().iter().find(same) {
+            let x = e.build(l);
+            s.rename(x.title, x.notes);
+        }
+    }
+
+    /// Hay algo a medio escribir que aún no está en el documento.
+    pub fn typing(&self) -> bool {
+        self.forms.pending() || self.typing_number()
+    }
+
+    fn typing_number(&self) -> bool {
+        let now = self.ctx.cumulative_frame_nr();
+        let last: Option<u64> = self.ctx.data(|d| d.get_temp(crate::forms::typing()));
+        last.is_some_and(|x| x + 1 >= now)
+    }
+
+    /// Hace que los campos que se dibujen a continuación confirmen lo escrito.
+    pub fn confirm(&mut self) {
+        self.forms.flush = true;
+        self.ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
+
     /// Sigue con `p` si no hay nada que guardar; si lo hay, pregunta antes.
     pub fn leave(&mut self, p: Pending) {
         if self.hub.session.lock().is_dirty() {
@@ -393,9 +472,14 @@ impl App {
                 }
             }
             Pending::Open => {
+                let before = self.hub.session.lock().revision();
                 let file = pick::open("LabAxis", &[project::EXTENSION]);
-                if let Some(f) = file {
+                let Some(f) = file else { return };
+                if self.hub.session.lock().revision() == before {
                     self.open_path(&f);
+                } else {
+                    // Un cliente MCP ha cambiado el proyecto con el diálogo abierto.
+                    self.leave(Pending::OpenPath(f));
                 }
             }
             Pending::OpenPath(p) => self.open_path(&p),
@@ -419,9 +503,7 @@ impl App {
     pub fn open_path(&mut self, p: &Path) {
         match project::load(p) {
             Ok(d) => {
-                let mut s = Session::new(d);
-                s.path = Some(p.to_owned());
-                self.replace(s);
+                self.replace(Session::open(d, p.to_owned()));
                 self.settings.remember(p);
             }
             Err(e) => {
@@ -434,21 +516,43 @@ impl App {
 
     /// Devuelve `false` si no se ha guardado.
     pub fn save(&mut self, ask: bool) -> bool {
-        let (doc, path, name) = {
+        if !ask && self.hub.session.lock().changed_on_disk() {
+            self.dialog = Some(Dialog::Overwrite);
+            return false;
+        }
+        self.write_project(ask)
+    }
+
+    /// Escribe el proyecto en su archivo o en el que se elija.
+    pub fn write_project(&mut self, ask: bool) -> bool {
+        let (id, mut doc, path, name) = {
             let s = self.hub.session.lock();
-            (s.doc().clone(), s.path.clone(), s.name())
+            (s.id(), s.doc().clone(), s.path.clone(), s.name())
         };
         let path = path.filter(|_| !ask).or_else(|| {
             let stem = file_name(name.as_deref().unwrap_or_default());
             pick::save("LabAxis", &stem, project::EXTENSION)
         });
         let Some(p) = path else { return false };
+        {
+            // Lo que un cliente MCP haya cambiado mientras se elegía el archivo
+            // también se guarda, si sigue siendo el mismo proyecto.
+            let s = self.hub.session.lock();
+            if s.id() == id {
+                doc = s.doc().clone();
+            }
+        }
         if let Err(e) = project::save(&p, &doc) {
             let l = self.lang();
             self.error(e.text(l).to_owned());
             return false;
         }
-        self.hub.session.lock().mark_saved(Some(p.clone()));
+        {
+            let mut s = self.hub.session.lock();
+            if s.id() == id {
+                s.saved_to(doc, p.clone());
+            }
+        }
         self.settings.remember(&p);
         let t = format!("{} {}", self.t("Guardado en", "Saved to"), p.display());
         self.notify(t);
@@ -462,7 +566,9 @@ impl App {
                 let mut s = Session::new(d);
                 s.mark_unsaved();
                 self.replace(s);
-                crate::recovery::discard(p);
+                if let Some(x) = &mut self.safety {
+                    x.adopt(&self.hub.session.lock(), p);
+                }
             }
             Err(e) => {
                 let l = self.lang();
@@ -488,7 +594,8 @@ impl App {
         match r {
             Ok(n) => {
                 let t = format!("{}: {n}", l.t("Datos importados", "Imported data"));
-                self.push_notice(t, false, true);
+                let step = self.hub.session.lock().last_step();
+                self.push_notice(t, false, step);
                 self.forms.fit_tab();
             }
             Err(e) => self.error(e.text(l).to_owned()),
@@ -497,9 +604,14 @@ impl App {
 
     /// Sustituye los datos del módulo por los de un CSV; devuelve cuántos son.
     pub fn apply_data(&mut self, text: &str) -> Result<usize, Msg> {
-        let mut d = (*self.doc).clone();
+        let l = Msg::new("import", "Importar datos", "Import data");
+        let hub = self.hub.clone();
+        // Se parte de lo que hay ahora: un cliente MCP puede haber cambiado algo
+        // mientras se elegía el archivo.
+        let mut s = hub.session.lock();
+        let mut d = (**s.doc()).clone();
         let n;
-        let c = match d.module {
+        let c = match self.doc.module {
             Module::Titration => {
                 let (v, y) = import::titration(text)?;
                 n = v.len();
@@ -519,8 +631,7 @@ impl App {
             }
         };
         d.validate()?;
-        let m = Msg::new("import", "Importar datos", "Import data");
-        self.hub.session.lock().execute(c, m);
+        s.execute(c, l);
         Ok(n)
     }
 
@@ -575,8 +686,6 @@ impl App {
         // Los de mayúsculas van antes: `Ctrl+S` también encaja en `Ctrl+Mayús+S`.
         let mut list = vec![
             (both(Key::S), Cmd::SaveAs),
-            (both(Key::Z), Cmd::Redo),
-            (ctrl(Key::Y), Cmd::Redo),
             (ctrl(Key::S), Cmd::Save),
             (ctrl(Key::K), Cmd::Palette),
         ];
@@ -584,7 +693,6 @@ impl App {
             list.extend([
                 (ctrl(Key::N), Cmd::New),
                 (ctrl(Key::O), Cmd::Open),
-                (ctrl(Key::Z), Cmd::Undo),
                 (ctrl(Key::E), Cmd::Export),
                 (ctrl(Key::I), Cmd::Import),
                 (ctrl(Key::P), Cmd::Print),
@@ -602,6 +710,14 @@ impl App {
             ];
             let modules = keys.into_iter().zip(Module::ALL);
             list.extend(modules.map(|(k, m)| (ctrl(k), Cmd::Module(m))));
+            // Lo que está a medio escribir tiene su propio deshacer.
+            if !self.typing() {
+                list.extend([
+                    (both(Key::Z), Cmd::Redo),
+                    (ctrl(Key::Y), Cmd::Redo),
+                    (ctrl(Key::Z), Cmd::Undo),
+                ]);
+            }
             // Las letras sueltas no deben robarse a quien está escribiendo.
             if !self.ctx.egui_wants_keyboard_input() {
                 list.extend([
@@ -622,6 +738,9 @@ impl App {
     /// Trabajo previo al dibujo de cada fotograma.
     fn tick(&mut self) {
         let ctx = self.ctx.clone();
+        if self.confirming {
+            self.confirm();
+        }
         let dt = ctx.input(|i| i.unstable_dt);
         if dt < 0.25 {
             self.frame_ms += (dt * 1000.0 - self.frame_ms) * 0.08;
@@ -632,9 +751,8 @@ impl App {
         let requests = std::mem::take(&mut *self.hub.requests.lock());
         for r in requests {
             match r {
-                Request::Notice(t) => {
-                    self.forms.reset();
-                    self.push_notice(format!("MCP · {t}"), false, true);
+                Request::Notice { text, step } => {
+                    self.push_notice(format!("MCP · {text}"), false, step);
                 }
             }
         }
@@ -671,7 +789,7 @@ impl App {
                     "No se han podido guardar los ajustes",
                     "Could not save settings",
                 );
-                let t = format!("{t}: {e}");
+                let t = format!("{t}: {}", e.text(self.lang()));
                 self.error(t);
             }
             self.saved_settings = self.settings.clone();
@@ -679,8 +797,15 @@ impl App {
         let (dirty, wait) = {
             let s = self.hub.session.lock();
             let on = self.settings.autosave;
-            let wait = self.safety.as_mut().filter(|_| on).and_then(|x| x.tick(&s));
-            (s.is_dirty(), wait)
+            let dirty = s.is_dirty();
+            let wait = self.safety.as_mut().and_then(|x| {
+                if !on && !dirty {
+                    // Queda la copia de un trabajo recuperado que ya está a salvo.
+                    x.finish();
+                }
+                on.then(|| x.tick(&s)).flatten()
+            });
+            (dirty, wait)
         };
         if let Some(w) = wait {
             ctx.request_repaint_after(w);
@@ -691,11 +816,11 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.window_title = title;
         }
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && dirty {
+        let close = ctx.input(|i| i.viewport().close_requested()) && !self.quitting;
+        if close && (dirty || self.typing()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if self.dialog.is_none() {
-                self.leave(Pending::Quit);
-            }
+            // La pregunta por los cambios sustituye a cualquier otro diálogo.
+            self.exec(Cmd::Quit);
         }
     }
 
@@ -756,9 +881,17 @@ impl App {
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         self.tick();
         self.layout(ui);
+        self.forms.flush = false;
         self.show_dialogs();
         self.show_palette();
         self.show_notices();
+        let ready = std::mem::take(&mut self.confirming);
+        if !ready && self.typing() && self.queue.iter().any(|c| !c.is_apart()) {
+            // Lo que se está escribiendo entra en el documento antes que la orden.
+            self.confirming = true;
+            self.ctx.request_repaint();
+            return;
+        }
         for c in std::mem::take(&mut self.queue) {
             self.run(c);
         }

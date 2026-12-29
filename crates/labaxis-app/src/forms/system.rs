@@ -460,7 +460,6 @@ impl App {
         }
         if let Some(i) = gone {
             s.custom.remove(i);
-            self.forms.reset();
         }
         let add = l.t("Añadir constante", "Add constant");
         if Btn::new(add).with(Icon::New).full().show(ui).clicked() {

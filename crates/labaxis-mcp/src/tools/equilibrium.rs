@@ -340,7 +340,7 @@ fn diagram(c: &Ctx, a: DiagramArgs) -> Res {
         // El encuadre anterior era de otra gráfica.
         b.views.remove(&Module::Diagrams);
     }
-    let (r, good) = propose(c, "speciation_diagram", &old, &b, Slot::Curves)?;
+    let (r, good) = propose(c, &b, Slot::Curves)?;
     if !good {
         return Ok(unsolved(&r));
     }
@@ -352,6 +352,7 @@ fn diagram(c: &Ctx, a: DiagramArgs) -> Res {
     merge(&mut v, summary(&t));
     v["points"] = page(&t, &a.page)?;
     let n = t.columns.len() - 1;
+    commit(c, "speciation_diagram", &old, &b)?;
     Ok(Out::new(
         answer(&r, v),
         format!("{} · {n} series", t.columns[0]),
@@ -407,7 +408,7 @@ fn pourbaix(c: &Ctx, a: PourbaixArgs) -> Res {
     if q != old.diagrams.pourbaix || old.diagrams.kind != b.diagrams.kind {
         b.views.remove(&Module::Diagrams);
     }
-    let (r, good) = propose(c, "pourbaix_diagram", &old, &b, Slot::Pourbaix)?;
+    let (r, good) = propose(c, &b, Slot::Pourbaix)?;
     let map = match r.get(&Slot::Pourbaix).map(|o| &**o) {
         Some(labaxis_core::Outcome::Pourbaix(x)) => x.value.as_ref(),
         _ => None,
@@ -445,6 +446,7 @@ fn pourbaix(c: &Ctx, a: PourbaixArgs) -> Res {
         };
         v["boundaries"] = page(&t, &p)?;
     }
+    commit(c, "pourbaix_diagram", &old, &b)?;
     Ok(Out::new(
         answer(&r, v),
         format!("{} · {n} regions", q.element),

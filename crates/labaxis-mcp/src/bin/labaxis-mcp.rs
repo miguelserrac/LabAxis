@@ -182,8 +182,10 @@ fn main() {
             }
         })
     };
-    for line in std::io::stdin().lock().lines() {
+    for line in std::io::stdin().lock().split(b'\n') {
         let Ok(line) = line else { break };
+        // Lo que no sea UTF-8 da un error de formato, sin cerrar el puente.
+        let line = String::from_utf8_lossy(&line);
         if line.trim().is_empty() {
             continue;
         }

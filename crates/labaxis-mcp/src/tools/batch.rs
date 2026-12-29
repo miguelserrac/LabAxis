@@ -64,17 +64,14 @@ fn batch(c: &Ctx, a: BatchArgs) -> Res {
     let old = current(c);
     let hub = Hub::new(Arc::new(|| {}));
     *hub.session.lock() = Session::new((*old).clone());
-    let inner = Ctx {
-        hub: Arc::new(hub),
-        host: c.host.clone(),
-        folders: c.folders.clone(),
-        ctl: c.ctl.clone(),
-    };
+    // El límite de tiempo es para el conjunto.
+    let ctl = c.ctl.limited(TIMEOUT);
+    let inner = Ctx::new(Arc::new(hub), c.host.clone(), c.folders.clone(), ctl);
     let mut results: Vec<Value> = Vec::new();
     for (k, (t, call)) in tools.iter().zip(&a.calls).enumerate() {
         let wrong = |e: &str| format!("Call {} ({}): {e} Nothing was changed.", k + 1, t.name);
-        if c.ctl.is_cancelled() {
-            return Err(stopped(&c.ctl));
+        if inner.ctl.is_cancelled() {
+            return Err(stopped(&inner.ctl));
         }
         let o = (t.run)(&inner, Value::Object(call.arguments.clone())).map_err(|e| wrong(&e))?;
         let mut v = o.value;

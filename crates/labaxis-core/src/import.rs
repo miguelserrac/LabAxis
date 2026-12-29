@@ -1,7 +1,9 @@
 //! Lectura de datos medidos en CSV.
 
+use crate::document::MAX_DATA;
 use labaxis_chem::{num, Msg};
 use labaxis_solve::fitting::{Experiment, Observed};
+use std::collections::HashMap;
 
 /// Tabla leída de un CSV, con sus celdas en texto.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -264,6 +266,16 @@ pub fn kinetics(text: &str) -> Result<Vec<Experiment>, Msg> {
             format!("With a species column there can be only one column of values, and there are several: {list}. Remove the extra ones."),
         ));
     }
+    let many = || {
+        bad(
+            format!("Hay más de {MAX_DATA} datos, el máximo que admite un proyecto."),
+            format!("There are more than {MAX_DATA} values, the most a project takes."),
+        )
+    };
+    // Antes de recorrerlos: el trabajo crece con el cuadrado de las filas.
+    if s.rows.len() * rest.len() > MAX_DATA {
+        return Err(many());
+    }
     let times = s.numbers(time)?;
     let degrees = temp.map(|j| s.numbers(j)).transpose()?;
     let columns: Vec<Vec<Option<f64>>> = rest
@@ -272,6 +284,8 @@ pub fn kinetics(text: &str) -> Result<Vec<Experiment>, Msg> {
         .collect::<Result<_, _>>()?;
     let mut out: Vec<Experiment> = Vec::new();
     let mut keys: Vec<(String, Option<f64>)> = Vec::new();
+    // Filas de cada experimento que hay en cada instante.
+    let mut at_time: HashMap<(usize, u64), Vec<usize>> = HashMap::new();
     for (i, t) in times.iter().enumerate() {
         let Some(t) = t.map(|t| t * scale) else {
             if columns.iter().all(|c| c[i].is_none()) {
@@ -322,13 +336,15 @@ pub fn kinetics(text: &str) -> Result<Vec<Experiment>, Msg> {
             ));
         }
         // Una réplica en el mismo instante es otra medida, no la sustituye.
-        let free = |row: usize| {
-            e.t[row] == t
-                && cells
-                    .iter()
-                    .all(|(q, v)| v.is_none() || e.series[*q].y[row].is_none())
+        let free = |row: &usize| {
+            cells
+                .iter()
+                .all(|(q, v)| v.is_none() || e.series[*q].y[*row].is_none())
         };
-        let row = (0..e.t.len()).find(|r| free(*r)).unwrap_or_else(|| {
+        // El 0 y el −0 son el mismo instante.
+        let rows = at_time.entry((k, (t + 0.0).to_bits())).or_default();
+        let row = rows.iter().copied().find(free).unwrap_or_else(|| {
+            rows.push(e.t.len());
             e.t.push(t);
             e.series.iter_mut().for_each(|s| s.y.push(None));
             e.t.len() - 1
@@ -337,6 +353,9 @@ pub fn kinetics(text: &str) -> Result<Vec<Experiment>, Msg> {
             if v.is_some() {
                 e.series[q].y[row] = v;
             }
+        }
+        if e.t.len() * e.series.len() > MAX_DATA {
+            return Err(many());
         }
     }
     // Nombres: el del ensayo, con la temperatura si hace falta para distinguirlos.
@@ -405,6 +424,16 @@ mod tests {
             ("35 °C", Some(35.0))
         );
         assert_eq!(runs[1].t, vec![0.0, 5.0]);
+    }
+
+    #[test]
+    fn too_many_values_are_refused_at_once() {
+        let long = |n: usize| "t,A\n".to_owned() + &"0,1\n".repeat(n);
+        assert!(kinetics(&long(400_000)).unwrap_err().en.contains("20000"));
+        // Un instante y una especie nuevos en cada fila.
+        let mut t = "t,especie,c\n".to_owned();
+        (0..5000).for_each(|i| t += &format!("{i},S{i},1\n"));
+        assert!(kinetics(&t).unwrap_err().en.contains("20000"));
     }
 
     #[test]

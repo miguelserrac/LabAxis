@@ -1,9 +1,12 @@
 //! Órdenes sobre el documento, con deshacer y rehacer. La ventana y el servidor
 //! MCP envían las mismas.
 
-use crate::document::{
-    CalcSection, Diagrams, Document, KineticsSection, Module, PlotView, ThermoSection,
-    TitrationSection,
+use crate::{
+    document::{
+        CalcSection, Diagrams, Document, KineticsSection, Module, PlotView, ThermoSection,
+        TitrationSection,
+    },
+    project::{self, Stamp},
 };
 use labaxis_chem::Msg;
 use labaxis_solve::system::System;
@@ -78,6 +81,8 @@ impl Command {
 
 #[derive(Clone, Debug)]
 struct Step {
+    /// Crece con cada paso nuevo y no se repite.
+    id: u64,
     label: Msg,
     inverse: Command,
     /// Cambios seguidos con la misma clave forman un solo paso.
@@ -98,8 +103,12 @@ fn next() -> u64 {
 /// Documento abierto con su historial.
 #[derive(Clone, Debug, Default)]
 pub struct Session {
+    /// Distingue un proyecto abierto del siguiente.
+    id: u64,
     doc: Arc<Document>,
     saved: Arc<Document>,
+    /// Fecha y tamaño del archivo cuando se leyó o se escribió.
+    stamp: Option<Stamp>,
     pub path: Option<PathBuf>,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -110,11 +119,24 @@ impl Session {
     pub fn new(doc: Document) -> Session {
         let doc = Arc::new(doc);
         Session {
+            id: next(),
             saved: doc.clone(),
             doc,
             revision: next(),
             ..Default::default()
         }
+    }
+
+    /// Proyecto recién leído de `path`.
+    pub fn open(doc: Document, path: PathBuf) -> Session {
+        let mut s = Session::new(doc);
+        s.saved_to(s.doc.clone(), path);
+        s
+    }
+
+    /// Identifica el proyecto abierto: cambia al abrir otro.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     pub fn doc(&self) -> &Arc<Document> {
@@ -139,10 +161,45 @@ impl Session {
         bare(&self.doc) != bare(&self.saved)
     }
 
-    pub fn mark_saved(&mut self, path: Option<PathBuf>) {
+    /// Anota que `doc` está escrito en `path`. Lo que haya cambiado mientras se
+    /// escribía sigue sin guardar.
+    pub fn saved_to(&mut self, doc: Arc<Document>, path: PathBuf) {
+        self.saved = doc;
+        self.stamp = project::stamp(&path);
+        self.path = Some(path);
+    }
+
+    /// Convierte el documento en un proyecto nuevo, sin archivo ni cambios, y
+    /// conserva el historial.
+    pub fn detach(&mut self) {
+        self.id = next();
         self.saved = self.doc.clone();
-        if path.is_some() {
-            self.path = path;
+        self.path = None;
+        self.stamp = None;
+    }
+
+    /// Otro programa u otra ventana ha escrito en el archivo del proyecto.
+    pub fn changed_on_disk(&self) -> bool {
+        let Some(p) = &self.path else { return false };
+        let now = project::stamp(p);
+        now.is_some()
+            && now != self.stamp
+            // Una copia de seguridad puede tocar la fecha sin cambiar nada.
+            && project::load(p).map_or(true, |d| d != *self.saved)
+    }
+
+    /// Cambia título y notas sin que cuente como un cambio del usuario.
+    pub fn rename(&mut self, title: String, notes: String) {
+        let clean = !self.is_dirty();
+        let d = Document {
+            title,
+            notes,
+            ..(*self.doc).clone()
+        };
+        self.doc = Arc::new(d);
+        self.revision = next();
+        if clean {
+            self.saved = self.doc.clone();
         }
     }
 
@@ -192,6 +249,7 @@ impl Session {
             }
         }
         self.undo.push(Step {
+            id: next(),
             label,
             inverse,
             key,
@@ -226,6 +284,7 @@ impl Session {
         self.doc = Arc::new(d);
         self.revision = next();
         let back = Step {
+            id: next(),
             label: s.label.clone(),
             inverse,
             key: String::new(),
@@ -237,6 +296,11 @@ impl Session {
             self.undo.push(back);
         }
         Some(s.label)
+    }
+
+    /// Último paso que se puede deshacer.
+    pub fn last_step(&self) -> Option<u64> {
+        self.undo.last().map(|s| s.id)
     }
 
     pub fn can_undo(&self) -> Option<&Msg> {
@@ -310,7 +374,7 @@ mod tests {
         s.edit(Command::Title("abc".into()), m("t"), "title");
         assert_eq!(s.history().count(), 2);
         assert!(!s.execute(Command::Title("abc".into()), m("t")));
-        s.mark_saved(None);
+        s.detach();
         let v = PlotView {
             x: Some([0.0, 1.0]),
             ..Default::default()
@@ -320,5 +384,32 @@ mod tests {
         s.undo();
         assert_eq!(s.doc().title, "ab");
         assert_eq!(s.can_redo().unwrap().code, "t");
+    }
+
+    #[test]
+    fn saving_covers_only_what_was_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.labaxis");
+        project::save(&p, &Document::default()).unwrap();
+        let mut s = Session::open(project::load(&p).unwrap(), p.clone());
+        assert!(!s.is_dirty() && !s.changed_on_disk());
+        s.execute(Command::Title("a".into()), m("t"));
+        let written = s.doc().clone();
+        project::save(&p, &written).unwrap();
+        // Llega otro cambio antes de anotar el guardado.
+        s.execute(Command::Notes("b".into()), m("n"));
+        s.saved_to(written, p.clone());
+        assert!(s.is_dirty() && !s.changed_on_disk());
+        s.undo();
+        assert!(!s.is_dirty());
+        // La misma fecha con el mismo contenido no es un cambio; otro título, sí.
+        std::thread::sleep(Duration::from_millis(20));
+        project::save(&p, s.doc()).unwrap();
+        assert!(!s.changed_on_disk());
+        project::save(&p, &Document::default()).unwrap();
+        assert!(s.changed_on_disk());
+        let old = s.id();
+        s.detach();
+        assert!(s.id() != old && s.path.is_none() && !s.changed_on_disk());
     }
 }

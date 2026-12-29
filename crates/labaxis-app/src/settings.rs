@@ -1,7 +1,7 @@
 //! Preferencias del usuario, independientes del proyecto.
 
 use crate::theme::{Accent, DEFAULT_ACCENT};
-use labaxis_core::Lang;
+use labaxis_core::{project::write_atomic, Lang, Msg};
 use labaxis_mcp::config::config_dir;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -68,9 +68,13 @@ impl Settings {
         }
     }
 
-    pub fn save(&self) -> std::io::Result<()> {
-        std::fs::create_dir_all(config_dir())?;
-        std::fs::write(Self::path(), serde_json::to_vec_pretty(self)?)
+    pub fn save(&self) -> Result<(), Msg> {
+        // Si no se puede crear la carpeta, falla la escritura y se dice.
+        let _ = std::fs::create_dir_all(config_dir());
+        write_atomic(
+            &Self::path(),
+            &serde_json::to_vec_pretty(self).unwrap_or_default(),
+        )
     }
 
     pub fn remember(&mut self, p: &Path) {

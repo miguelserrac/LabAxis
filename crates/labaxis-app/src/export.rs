@@ -270,9 +270,7 @@ impl App {
                 if let Err(e) = project::write_atomic(&p, &b) {
                     self.error(e.text(l).to_owned());
                 } else {
-                    let url = format!("file:///{}", p.display().to_string().replace('\\', "/"));
-                    let url = url.replace("file:////", "file:///").replace(' ', "%20");
-                    self.ctx.open_url(egui::OpenUrl::new_tab(url));
+                    self.ctx.open_url(egui::OpenUrl::new_tab(file_url(&p)));
                     let t = self.t(
                         "La hoja se ha abierto en el navegador: imprímela con Ctrl+P.",
                         "The sheet was opened in the browser: print it with Ctrl+P.",
@@ -285,9 +283,33 @@ impl App {
     }
 }
 
+/// Dirección de un archivo local, con lo que no sea seguro en una URL codificado.
+fn file_url(p: &std::path::Path) -> String {
+    let path = p.display().to_string().replace('\\', "/");
+    let mut url = "file:///".to_owned();
+    for b in path.trim_start_matches('/').bytes() {
+        if b.is_ascii_alphanumeric() || b"/:-._~".contains(&b) {
+            url.push(b as char);
+        } else {
+            url += &format!("%{b:02X}");
+        }
+    }
+    url
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_addresses() {
+        let of = |p: &str| file_url(std::path::Path::new(p));
+        assert_eq!(
+            of("/tmp/a b#1%/ñ.html"),
+            "file:///tmp/a%20b%231%25/%C3%B1.html"
+        );
+        assert_eq!(of("C:/Users/x/h.html"), "file:///C:/Users/x/h.html");
+    }
     use labaxis_core::{examples, jobs::run_all};
 
     #[test]

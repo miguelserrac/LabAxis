@@ -11,7 +11,7 @@ mod system;
 mod thermo;
 mod titration;
 
-pub use inputs::{common_name, shown, suggest, Draft, Wanted};
+pub use inputs::{common_name, shown, suggest, typing, Draft, Wanted};
 
 use crate::{app::App, theme::Tokens, widgets};
 use egui::{Id, ScrollArea, Stroke, Ui};
@@ -36,6 +36,8 @@ pub struct Forms {
     /// Textos a medio escribir.
     drafts: HashMap<Id, Draft>,
     known: Known,
+    /// En este fotograma se confirma todo lo que esté a medio escribir.
+    pub flush: bool,
 }
 
 /// Lo que se puede elegir con el sistema actual.
@@ -87,6 +89,11 @@ impl Forms {
     /// Olvida lo que se estaba escribiendo: el documento ha cambiado por debajo.
     pub fn reset(&mut self) {
         self.drafts.clear();
+    }
+
+    /// Hay un texto que todavía no está en el documento.
+    pub fn pending(&self) -> bool {
+        self.drafts.values().any(Draft::pending)
     }
 
     /// Lleva a la vista los datos medidos.
@@ -152,6 +159,7 @@ impl App {
             part = parts[0].0;
         }
         let r = ui.max_rect();
+        let shown = part;
         if parts.len() > 1 {
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
@@ -164,6 +172,13 @@ impl App {
             ui.painter().hline(r.x_range(), y, line);
         }
         self.forms.part.insert(m, part);
+        if part != shown && self.typing() {
+            // Antes de cambiar de pestaña se dibuja una vez más la que se deja,
+            // para que confirme lo que se estaba escribiendo.
+            part = shown;
+            self.confirm();
+            ui.ctx().request_repaint();
+        }
         let area = ScrollArea::vertical()
             .id_salt((m, part as u8))
             .auto_shrink(false);

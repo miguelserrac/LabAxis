@@ -58,7 +58,7 @@ pub(super) fn constant(c: &Constant) -> Value {
         "log_k_25c_i0": num(c.log_k),
         "log_k_used": num(c.log_k_t),
         "delta_h_kj_mol": recorded(c.delta_h),
-        "source": cite(&c.source, Lang::En),
+        "source": table::cite_of(c, &c.source, Lang::En),
         "id": text_or(&c.id, NOT_RECORDED),
         "database": if c.review == Review::User { "user" } else { &c.database },
         "review": table::review_name(c.review, Lang::En),
@@ -67,7 +67,7 @@ pub(super) fn constant(c: &Constant) -> Value {
         v["temperature_correction"] = "none: its enthalpy is not recorded".into();
     }
     if !c.correction.is_empty() {
-        v["correction"] = cite(&c.correction, Lang::En).into();
+        v["correction"] = table::cite_of(c, &c.correction, Lang::En).into();
     }
     v
 }
@@ -174,7 +174,9 @@ pub(super) fn page(t: &Table, p: &Page) -> Result<Value, String> {
                         t.columns[fixed..].join(", ")
                     )
                 })?;
-                columns.push(j);
+                if !columns.contains(&j) {
+                    columns.push(j);
+                }
             }
         }
         _ => {

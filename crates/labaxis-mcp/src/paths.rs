@@ -27,6 +27,12 @@ pub fn check(text: &str, extensions: &[&str], folders: &[PathBuf]) -> Result<Pat
             _ => {}
         }
     }
+    // Windows los toma por dispositivos, con cualquier extensión.
+    let stem = p.file_name().map(|n| n.to_string_lossy().to_uppercase());
+    let stem = stem.as_deref().and_then(|n| n.split('.').next());
+    if stem.is_some_and(|n| is_device(n.trim())) {
+        return Err("That name is reserved by Windows; use another one.".into());
+    }
     let ext = p
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
@@ -58,6 +64,14 @@ pub fn check(text: &str, extensions: &[&str], folders: &[PathBuf]) -> Result<Pat
         }
     }
     Ok(p)
+}
+
+fn is_device(name: &str) -> bool {
+    let port = |p: &str| {
+        name.strip_prefix(p)
+            .is_some_and(|n| n.len() == 1 && ("1"..="9").contains(&n))
+    };
+    ["CON", "PRN", "AUX", "NUL"].contains(&name) || port("COM") || port("LPT")
 }
 
 fn is_remote(p: &Path) -> bool {
@@ -113,6 +127,8 @@ mod tests {
             "//srv/c/x.stl",
             "\\\\?\\C:\\x.stl",
             &up,
+            &text(&a.join("nul.stl")),
+            &text(&a.join("COM1.x.stl")),
         ] {
             assert!(check(bad, &["stl"], &[]).is_err(), "{bad}");
         }

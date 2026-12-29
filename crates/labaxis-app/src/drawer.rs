@@ -64,6 +64,9 @@ impl App {
         let l = self.lang();
         let r = ui.max_rect();
         let (w, n) = self.engine.shown().map(jobs::messages).unwrap_or_default();
+        // Las tablas guardadas son del último resultado, no de lo que se calcula.
+        let ready = self.engine.shown().is_some();
+        let wait = l.t("Calculando…", "Calculating…");
         let count = |s: &str, n: usize| {
             if n > 0 {
                 format!("{s} ({n})")
@@ -87,7 +90,7 @@ impl App {
                         Tab::Constants,
                         count(
                             l.t("Constantes usadas", "Constants used"),
-                            self.table.constants.rows.len(),
+                            self.table.constants.rows.len() * usize::from(ready),
                         ),
                     ),
                     (Tab::Log, count(l.t("Registro MCP", "MCP log"), log)),
@@ -103,7 +106,7 @@ impl App {
                 if Btn::icon(Icon::Down).hint(hint).show(ui).clicked() {
                     self.exec(Cmd::Drawer);
                 }
-                let some = !self.table.tables.is_empty();
+                let some = !self.table.tables.is_empty() && self.engine.exact().is_some();
                 if self.tab == Tab::Table && some {
                     let items: Vec<_> = self
                         .table
@@ -141,15 +144,19 @@ impl App {
                     .iter()
                     .position(|t| t.id == self.table.chosen);
                 match k.or((!self.table.tables.is_empty()).then_some(0)) {
-                    Some(i) if self.engine.shown().is_some() => {
+                    _ if !ready => widgets::empty(ui, wait),
+                    Some(i) => {
                         let t = std::mem::take(&mut self.table.tables[i]);
                         self.grid(ui, &t);
                         self.table.tables[i] = t;
                     }
-                    _ => widgets::empty(ui, l.t("No hay datos que mostrar.", "No data to show.")),
+                    None => {
+                        widgets::empty(ui, l.t("No hay datos que mostrar.", "No data to show."))
+                    }
                 }
             }
-            Tab::Messages => self.messages(ui, &w, &n),
+            Tab::Messages if !ready => widgets::empty(ui, wait),
+            Tab::Constants if !ready => widgets::empty(ui, wait),
             Tab::Constants => {
                 let t = std::mem::take(&mut self.table.constants);
                 if t.rows.is_empty() {
@@ -163,6 +170,7 @@ impl App {
                 }
                 self.table.constants = t;
             }
+            Tab::Messages => self.messages(ui, &w, &n),
             Tab::Log => self.log(ui),
         }
     }

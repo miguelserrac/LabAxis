@@ -39,6 +39,8 @@ use std::{
 
 /// Tiempo de cálculo por llamada.
 pub const TIMEOUT: Duration = Duration::from_secs(60);
+/// Bytes de un mensaje de error.
+const MAX_ERROR: usize = 16_000;
 
 /// Lo que tiene a mano una herramienta.
 pub struct Ctx {
@@ -47,6 +49,21 @@ pub struct Ctx {
     /// Carpetas permitidas; vacío admite cualquier ruta local.
     pub folders: Vec<PathBuf>,
     pub ctl: Control,
+    /// Proyecto que estaba abierto al empezar.
+    session: u64,
+}
+
+impl Ctx {
+    pub fn new(hub: Arc<Hub>, host: Arc<dyn Host>, folders: Vec<PathBuf>, ctl: Control) -> Ctx {
+        let session = hub.session.lock().id();
+        Ctx {
+            hub,
+            host,
+            folders,
+            ctl,
+            session,
+        }
+    }
 }
 
 /// Resultado de una llamada.
@@ -166,22 +183,40 @@ pub fn catalog() -> &'static [Tool] {
 /// Ejecuta una herramienta y la anota en el registro de la ventana.
 pub fn call(c: &Ctx, t: &Tool, args: Value) -> Res {
     let start = Instant::now();
-    let before = c.hub.session.lock().doc().clone();
+    let (before, step) = {
+        let s = c.hub.session.lock();
+        (s.doc().clone(), s.last_step())
+    };
     // Un fallo interno no debe cerrar el servidor ni la ventana.
     let mut r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (t.run)(c, args)))
         .unwrap_or_else(|_| Err("Internal error while running the tool.".into()));
     if let Ok(o) = &mut r {
         complete(&mut o.value);
     }
+    if let Err(e) = &mut r {
+        // Puede repetir un argumento de varios megas.
+        if e.len() > MAX_ERROR {
+            *e = short(e, MAX_ERROR / 4) + "…";
+        }
+    }
     let detail = match &r {
-        Ok(o) => o.detail.clone(),
-        Err(e) => e.clone(),
+        Ok(o) => &o.detail,
+        Err(e) => e,
     };
-    if r.is_ok() && !Arc::ptr_eq(c.hub.session.lock().doc(), &before) {
-        let sep = if detail.is_empty() { "" } else { " · " };
-        let short: String = detail.chars().take(80).collect();
-        c.hub
-            .ask(Request::Notice(format!("{}{sep}{short}", t.name)));
+    let detail = short(detail, 500);
+    if r.is_ok() {
+        let s = c.hub.session.lock();
+        if !Arc::ptr_eq(s.doc(), &before) {
+            let sep = if detail.is_empty() { "" } else { " · " };
+            // Solo se ofrece deshacer un paso de esta llamada.
+            let own = t.name == "redo" || s.can_undo().is_some_and(|m| m.code == "mcp");
+            let step = s.last_step().filter(|x| own && Some(*x) > step);
+            drop(s);
+            c.hub.ask(Request::Notice {
+                text: format!("{}{sep}{}", t.name, short(&detail, 80)),
+                step,
+            });
+        }
     }
     c.hub.record(LogEntry {
         time: utc(),
@@ -192,6 +227,10 @@ pub fn call(c: &Ctx, t: &Tool, args: Value) -> Res {
     });
     (c.hub.repaint)();
     r
+}
+
+fn short(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
 }
 
 /// Toda respuesta lleva estado, avisos y constantes, aunque no calcule nada.
@@ -287,13 +326,38 @@ fn changes(a: &Document, b: &Document) -> Vec<Command> {
     v
 }
 
+/// Algo de lo que depende una orden ha cambiado entre `a` y `now`.
+fn outdated(c: &Command, a: &Document, now: &Document) -> bool {
+    let solution = a.system != now.system;
+    match c {
+        Command::Title(_) => a.title != now.title,
+        Command::Notes(_) => a.notes != now.notes,
+        Command::System(_) => solution,
+        Command::Diagrams(_) => solution || a.diagrams != now.diagrams,
+        Command::Titration(_) => solution || a.titration != now.titration,
+        Command::Kinetics(_) => a.kinetics != now.kinetics,
+        Command::Thermo(_) => a.thermo != now.thermo,
+        Command::Calc(_) => a.calc != now.calc,
+        _ => false,
+    }
+}
+
+const CONFLICT: &str = "The user changed the project while the tool was working. Nothing was \
+                        changed: read it again with get_project and repeat the call.";
+
 /// Lleva los cambios a la sesión en un solo paso de deshacer. Solo se tocan
-/// las partes que cambia la herramienta.
+/// las partes que cambia la herramienta, y nunca encima de algo más reciente.
 fn commit(c: &Ctx, tool: &str, a: &Document, b: &Document) -> Result<(), String> {
     b.validate().map_err(fail)?;
+    if c.ctl.is_cancelled() {
+        return Err(stopped(&c.ctl));
+    }
     let list = changes(a, b);
     if !list.is_empty() {
         let mut s = c.hub.session.lock();
+        if s.id() != c.session || list.iter().any(|x| outdated(x, a, s.doc())) {
+            return Err(CONFLICT.into());
+        }
         s.seal();
         s.execute(Command::Batch(list), label(tool));
         s.seal();
@@ -351,22 +415,33 @@ fn is_solved(r: &Results) -> bool {
     r.values().all(|o| o.status() != Status::NoSolution)
 }
 
-/// Calcula sobre la copia y, si hay resultado, lleva el cambio a la ventana.
-/// Sin solución el proyecto queda como estaba y la respuesta lo dice.
-fn propose(
-    c: &Ctx,
-    tool: &str,
-    a: &Document,
-    b: &Document,
-    slot: Slot,
-) -> Result<(Results, bool), String> {
+/// Calcula sobre la copia y dice si hay resultado. Con él, y con la respuesta ya
+/// escrita, la herramienta lleva el cambio a la ventana con `commit`; sin
+/// solución, el proyecto queda como estaba y la respuesta lo dice.
+fn propose(c: &Ctx, b: &Document, slot: Slot) -> Result<(Results, bool), String> {
     b.validate().map_err(fail)?;
     let r = solve_one(c, b, b.module, slot)?;
     let good = is_solved(&r);
-    if good {
-        commit(c, tool, a, b)?;
-    }
     Ok((r, good))
+}
+
+/// Respuesta de una herramienta que ya ha cambiado lo que se ve: si el cálculo
+/// no termina, el cambio sigue hecho y se dice.
+fn changed(c: &Ctx, data: impl FnOnce(&Document) -> Value) -> Value {
+    let d = current(c);
+    match solve(c, &d, d.module) {
+        Ok(r) => answer(&r, data(&d)),
+        Err(_) => {
+            let mut v = answer(&Results::new(), data(&d));
+            v["status"] = "warnings".into();
+            v["warnings"] = json!([{
+                "code": "not_calculated",
+                "text": "The change was made, but the calculation of the module in view was \
+                         cancelled or took too long, so there are no results.",
+            }]);
+            v
+        }
+    }
 }
 
 /// Estado del módulo que se ve en la ventana.

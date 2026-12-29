@@ -39,8 +39,9 @@ pub enum ServerState {
 /// Petición de un cliente externo que solo puede atender la ventana.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    /// Avisa de un cambio hecho por un cliente.
-    Notice(String),
+    /// Avisa de un cambio hecho por un cliente, con el paso del historial que lo
+    /// deshace si lo tiene.
+    Notice { text: String, step: Option<u64> },
 }
 
 /// Llamada registrada de un cliente externo.
