@@ -283,18 +283,19 @@ LabAxis.exe --captura proyecto.labaxis imagen.png
 ## Rendimiento
 
 Medido en el equipo de Windows de GitHub Actions (Windows Server 2025, sin GPU, con
-DirectX 12 por software) al probar el instalador y la versión portable:
+DirectX 12 por software) al probar el instalador y la versión portable. Son las cifras
+más altas de tres ensayos:
 
 | Medida | Objetivo | Resultado |
 | --- | --- | --- |
-| Memoria con un proyecto vacío | < 90 MB | 76 MB |
-| Memoria con un proyecto grande | < 150 MB | 99 MB |
-| Arranque hasta ver la ventana | < 1 s | 0,5 a 0,6 s; 1,2 s la primera vez |
+| Memoria con un proyecto vacío | < 90 MB | 77 MB |
+| Memoria con un proyecto grande | < 150 MB | 103 MB |
+| Arranque hasta ver la ventana | < 1 s | 0,5 a 0,7 s; hasta 1,2 s la primera vez |
 | Consumo en reposo | 0 % | 0,0 % de un núcleo |
 | `LabAxis.exe` | < 30 MB | 25,1 MB |
 
 La memoria es la residente, la que ocupa en la RAM; la reservada por el proceso llega a
-106 y 129 MB. El primer arranque tras copiar el programa pasa de un segundo, seguramente
+106 y 147 MB. El primer arranque tras copiar el programa puede pasar de un segundo, seguramente
 porque Windows aún no tiene el ejecutable en memoria y lo analiza. Con una tarjeta gráfica
 real las cifras cambian según su controlador. Aquí 1 MB son 1024² bytes.
 
