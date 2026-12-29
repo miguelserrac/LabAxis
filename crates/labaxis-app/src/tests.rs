@@ -740,3 +740,17 @@ fn an_example_follows_the_language() {
     w.settle();
     assert_eq!(w.app.doc.title, "mío");
 }
+
+#[test]
+fn the_drawer_keeps_its_height() {
+    let mut w = Window::example("acetic_acid");
+    let top = |w: &Window| w.s.texts.iter().find(|t| t.1 == "Tabla").unwrap().0.top();
+    for tab in [Tab::Log, Tab::Messages, Tab::Constants, Tab::Table] {
+        w.app.exec(Cmd::Show(tab));
+        for _ in 0..5 {
+            w.send(Vec::new());
+        }
+        let y = top(&w);
+        assert!((680.0..700.0).contains(&y), "{y}");
+    }
+}

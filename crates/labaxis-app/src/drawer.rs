@@ -63,6 +63,8 @@ impl App {
         self.refresh_tables();
         let l = self.lang();
         let r = ui.max_rect();
+        // Sin esto el panel se encoge para siempre en cuanto tiene poco que mostrar.
+        ui.expand_to_include_rect(r);
         let (w, n) = self.engine.shown().map(jobs::messages).unwrap_or_default();
         // Las tablas guardadas son del último resultado, no de lo que se calcula.
         let ready = self.engine.shown().is_some();
