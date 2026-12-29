@@ -10,6 +10,8 @@ pub struct Param {
     pub max: f64,
     /// Positivo y de varios órdenes de magnitud: se busca en su logaritmo.
     pub log: bool,
+    /// Tamaño típico, para el paso de las derivadas cuando vale cero.
+    pub scale: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +80,10 @@ pub fn fit(
     if !s.is_finite() {
         return Err(Failure::Start);
     }
+    let steps: Vec<f64> = params
+        .iter()
+        .map(|p| if p.log { 1.0 } else { p.scale })
+        .collect();
     let mut lambda = 1e-3;
     let mut converged = false;
     let mut iterations = 0;
@@ -87,7 +93,7 @@ pub fn fit(
         if cancelled() {
             return Err(Failure::Cancelled);
         }
-        let Some(j) = jacobian(&u, &r, &mut |u| residuals(&outside(u))) else {
+        let Some(j) = jacobian(&u, &steps, &r, &mut |u| residuals(&outside(u))) else {
             break;
         };
         // Un parámetro en su límite que quiere salir se deja fijo.
@@ -96,7 +102,7 @@ pub fn fit(
         let blocked: Vec<bool> = (0..n)
             .map(|a| {
                 let mut t = u.clone();
-                t[a] += g[a].signum() * 1e-6 * u[a].abs().max(1e-3);
+                t[a] += g[a].signum() * 1e-6 * u[a].abs().max(steps[a]);
                 let want = t[a];
                 clamp(&mut t);
                 t[a] != want
@@ -130,7 +136,7 @@ pub fn fit(
                 let mut t: Vec<f64> = (0..n).map(|a| u[a] + x[a] / d[a].sqrt()).collect();
                 clamp(&mut t);
                 let step = (0..n)
-                    .map(|a| (t[a] - u[a]).abs() / (u[a].abs() + 1e-6))
+                    .map(|a| (t[a] - u[a]).abs() / (u[a].abs() + steps[a].abs()))
                     .fold(0.0, f64::max);
                 if let Some(q) = residuals(&outside(&t)) {
                     let v = sum(&q);
@@ -164,7 +170,10 @@ pub fn fit(
     }
     // Precisión en las variables originales.
     let values = outside(&u);
-    let j = jacobian(&values, &r, &mut |v| residuals(v)).ok_or(Failure::Start)?;
+    let natural: Vec<f64> = (params.iter().zip(&values))
+        .map(|(p, v)| if p.log { *v } else { p.scale })
+        .collect();
+    let j = jacobian(&values, &natural, &r, &mut |v| residuals(v)).ok_or(Failure::Start)?;
     let d: Vec<f64> = (0..n).map(|a| dot(&j[a], &j[a]).sqrt()).collect();
     let normal: Vec<Vec<f64>> = (0..n)
         .map(|a| {
@@ -235,13 +244,14 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// diferencias centradas; una columna por parámetro.
 fn jacobian(
     u: &[f64],
+    scale: &[f64],
     r: &[f64],
     f: &mut dyn FnMut(&[f64]) -> Option<Vec<f64>>,
 ) -> Option<Vec<Vec<f64>>> {
     let mut out = Vec::with_capacity(u.len());
     let mut t = u.to_vec();
     for a in 0..u.len() {
-        let h = 1e-5 * u[a].abs().max(1e-4);
+        let h = 1e-5 * u[a].abs().max(scale[a].abs());
         t[a] = u[a] + h;
         let up = f(&t);
         t[a] = u[a] - h;
@@ -386,6 +396,7 @@ mod tests {
             min: f64::NEG_INFINITY,
             max: f64::INFINITY,
             log: false,
+            scale: 1e-4,
         }
     }
 

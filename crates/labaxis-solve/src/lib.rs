@@ -4,6 +4,8 @@ pub mod activity;
 pub mod build;
 pub mod diagram;
 pub mod equilibrium;
+pub mod fitting;
+pub mod kinetics;
 pub mod pourbaix;
 pub mod report;
 pub mod system;

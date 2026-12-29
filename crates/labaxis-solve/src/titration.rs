@@ -175,9 +175,15 @@ impl<'a> Runner<'a> {
 
     /// Equilibrio tras añadir `v` mL.
     pub fn state(&mut self, v: f64) -> Result<State, Msg> {
+        self.state_with(v, 0.0)
+    }
+
+    /// Igual, con `blank` mL que consume el disolvente y no la muestra.
+    pub fn state_with(&mut self, v: f64, blank: f64) -> Result<State, Msg> {
         let total = self.volume + v;
         for j in 0..self.sample.len() {
-            self.solver.totals[j] = (self.sample[j] * self.volume + self.titrant[j] * v) / total;
+            self.solver.totals[j] =
+                (self.sample[j] * self.volume + self.titrant[j] * (v - blank)) / total;
         }
         self.solver.solve()
     }
