@@ -69,6 +69,15 @@ pub struct Custom {
     pub source: String,
 }
 
+/// Cambio que prueba un ajuste en un log K.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shift {
+    pub name: String,
+    /// Es una fase: hay especies disueltas y sólidos con el mismo nombre.
+    pub phase: bool,
+    pub by: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct System {
@@ -90,7 +99,7 @@ pub struct System {
     pub excluded: Vec<String>,
     /// Lo que un ajuste suma al log K de una especie o fase.
     #[serde(skip)]
-    pub shifts: Vec<(String, f64)>,
+    pub shifts: Vec<Shift>,
 }
 
 impl Default for System {

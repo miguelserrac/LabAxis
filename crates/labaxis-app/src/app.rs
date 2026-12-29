@@ -243,7 +243,8 @@ impl App {
     }
 
     fn push_notice(&mut self, text: String, error: bool, undo: bool) {
-        self.notices.retain(|n| n.text != text);
+        // «Deshacer» quita el último cambio: solo puede ofrecerlo el último aviso.
+        self.notices.retain(|n| n.text != text && !(undo && n.undo));
         self.notices.push(Notice {
             text,
             at: Instant::now(),

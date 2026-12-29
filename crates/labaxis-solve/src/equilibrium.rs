@@ -50,6 +50,9 @@ pub struct Solver<'a> {
     pub p: &'a Problem,
     pub totals: Vec<f64>,
     pub fixed: Vec<Option<f64>>,
+    /// ln de lo que ha crecido la disolución: un gas encerrado con ella ocupa
+    /// siempre lo mismo, pero menos por kg de agua.
+    pub dilution: f64,
     warm: Option<Warm>,
     lu: Lu<f64>,
     work: Work,
@@ -99,6 +102,7 @@ impl<'a> Solver<'a> {
             p,
             totals: p.totals.clone(),
             fixed: p.fixed.clone(),
+            dilution: 0.0,
             warm: None,
             lu: Lu::default(),
             work: Work::default(),
@@ -199,6 +203,12 @@ impl<'a> Solver<'a> {
                 break;
             }
         }
+        if !bracket {
+            if let Some(ends) = self.scan_charge() {
+                (a, b) = ends;
+                bracket = true;
+            }
+        }
         if bracket {
             let mut best: Option<State> = None;
             brent(a, b, 1e-14, |ph| {
@@ -215,6 +225,80 @@ impl<'a> Solver<'a> {
             }
         }
         self.fixed[h] = None;
+        out
+    }
+
+    /// Recorre todo el intervalo de pH en busca de un cambio de signo de la
+    /// carga. Con el pe impuesto puede haber pH sin solución junto al buscado.
+    fn scan_charge(&mut self) -> Option<(f64, f64)> {
+        let mut charge = |ph: f64| {
+            self.set_ph(ph);
+            self.solve_fixed().ok().map(|r| r.charge)
+        };
+        let mut last: Option<(f64, Option<f64>)> = None;
+        for i in 0..=40 {
+            let ph = -3.0 + 0.5 * f64::from(i);
+            let q = charge(ph);
+            if let Some((before, p)) = last {
+                match (p, q) {
+                    (Some(p), Some(q)) if p >= 0.0 && q <= 0.0 => return Some((before, ph)),
+                    // El cambio puede estar entre un pH con solución y el
+                    // borde de los que no la tienen.
+                    (Some(p), None) if p > 0.0 => {
+                        let (mut good, mut bad) = (before, ph);
+                        for _ in 0..40 {
+                            let m = 0.5 * (good + bad);
+                            match charge(m) {
+                                Some(q) if q <= 0.0 => return Some((good, m)),
+                                Some(_) => good = m,
+                                None => bad = m,
+                            }
+                        }
+                    }
+                    (None, Some(q)) if q < 0.0 => {
+                        let (mut bad, mut good) = (before, ph);
+                        for _ in 0..40 {
+                            let m = 0.5 * (good + bad);
+                            match charge(m) {
+                                Some(q) if q >= 0.0 => return Some((m, good)),
+                                Some(_) => good = m,
+                                None => bad = m,
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            last = Some((ph, q));
+        }
+        None
+    }
+
+    /// Con el pe impuesto, los cambios de estado de oxidación pueden anular la
+    /// carga a más de un pH. Devuelve todos los que lo hacen, si son varios.
+    pub fn other_ph(&self) -> Vec<f64> {
+        let p = self.p;
+        let imposed = p.electron.is_some_and(|e| self.fixed[e].is_some());
+        if !imposed || !p.balance || self.fixed[p.hydrogen].is_some() {
+            return Vec::new();
+        }
+        let mut s = self.clone();
+        let mut out = Vec::new();
+        let mut last: Option<(f64, f64)> = None;
+        for i in 0..=80 {
+            let ph = -3.0 + 0.25 * f64::from(i);
+            s.set_ph(ph);
+            let q = s.solve_fixed().ok().map(|r| r.charge);
+            if let Some(((a, qa), qb)) = last.zip(q) {
+                if (qa > 0.0) != (qb > 0.0) {
+                    out.push(a + (ph - a) * qa / (qa - qb));
+                }
+            }
+            last = q.map(|q| (ph, q));
+        }
+        if out.len() < 2 {
+            out.clear();
+        }
         out
     }
 
@@ -340,6 +424,27 @@ impl<'a> Solver<'a> {
                 None if Some(j) == p.electron => -[4.0, 12.0, -4.0, 0.0][k] * LN10,
                 None => self.totals[j].abs().max(1e-12).ln() - 2.0 * k as f64,
             };
+        }
+        // Un complejo muy estable con todo el metal libre daría concentraciones
+        // sin sentido, donde Newton no avanza: se bajan sus componentes.
+        let most = self.totals.iter().fold(1e-12f64, |a, t| a.max(t.abs()));
+        let top = most.ln() + 2.0;
+        let moves = |j: usize| self.fixed[j].is_none() && j != p.hydrogen && Some(j) != p.electron;
+        for _ in 0..3 {
+            for i in &self.work.species {
+                let s = &p.species[*i];
+                let over = s.ln_k + s.nu.iter().map(|(j, v)| v * x[*j]).sum::<f64>() - top;
+                let sum: f64 =
+                    s.nu.iter()
+                        .filter(|n| moves(n.0))
+                        .map(|n| n.1.max(0.0))
+                        .sum();
+                if over > 0.0 && sum > 0.0 {
+                    for (j, _) in s.nu.iter().filter(|n| moves(n.0) && n.1 > 0.0) {
+                        x[*j] -= over / sum;
+                    }
+                }
+            }
         }
         Warm {
             x,
@@ -648,7 +753,9 @@ impl<'a> Solver<'a> {
             let mut n = 0.0;
             if let Some(v) = g.closed {
                 if ph.nu.iter().all(|(j, _)| w.on[*j]) {
-                    n = (product(ph, x) - ph.ln_k + v).min(300.0).exp();
+                    n = (product(ph, x) - ph.ln_k + v - self.dilution)
+                        .min(300.0)
+                        .exp();
                     value += n;
                     term(&ph.nu, n);
                 }

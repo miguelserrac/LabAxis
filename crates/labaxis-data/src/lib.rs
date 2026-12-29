@@ -496,11 +496,31 @@ pub fn reagents() -> &'static [Reagent] {
     })
 }
 
+/// Partes de una fórmula con puntos, como `FeSO4·7H2O`, con su coeficiente.
+pub fn salt_parts(formula: &str) -> Vec<(f64, &str)> {
+    let mut parts = formula.split(['·', ':', '*']).map(str::trim);
+    let mut out = vec![(1.0, parts.next().unwrap_or_default())];
+    out.extend(parts.map(|p| {
+        let bare = p.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let n = &p[..p.len() - bare.len()];
+        (n.parse().unwrap_or(1.0), bare)
+    }));
+    out
+}
+
+/// Reactivo de la tabla, con su agua de cristalización o sin ella. Una sal doble
+/// no está en la tabla: hay que mirar cada parte.
 pub fn reagent(formula: &str) -> Option<&'static Reagent> {
-    let anhydrous = formula.split(['·', ':', '*']).next().unwrap_or(formula);
-    reagents()
-        .iter()
-        .find(|r| r.formula.eq_ignore_ascii_case(formula.trim()) || r.formula == anhydrous.trim())
+    let formula = formula.trim();
+    let parts = salt_parts(formula);
+    let hydrate = parts[1..].iter().all(|p| p.1 == "H2O");
+    // `hcl` vale por HCl, pero `COCl2` es fosgeno y no cloruro de cobalto.
+    let loose = Formula::parse(formula).is_err();
+    reagents().iter().find(|r| {
+        r.formula == formula
+            || hydrate && r.formula == parts[0].1
+            || loose && r.formula.eq_ignore_ascii_case(formula)
+    })
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -166,6 +166,8 @@ casos, con tolerancias de 0,002 en pH y 0,005 en log c.
 - La base no contiene oxalato, perclorato ni cerio, y del cobre con amoniaco solo tiene
   el primer complejo. Se pueden añadir como especies propias. Quedan fuera los
   polisulfuros, la materia orgánica disuelta y las superficies.
+- El punto de equivalencia es el máximo de la derivada. Si el salto es asimétrico o poco
+  brusco se aparta de la equivalencia estequiométrica, y se avisa.
 - Los ajustes no llevan pesos, y el cinético usa concentraciones, no absorbancias. El
   mínimo encontrado puede ser local: conviene mirar los residuos.
 - Una gráfica muestra como mucho 16 series; la tabla las tiene todas.

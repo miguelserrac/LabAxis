@@ -8,13 +8,13 @@ use crate::{
     build::{Constant, Problem},
     diagram::{cancelled, component_of, Cancel},
     equilibrium::Solver,
-    report::{coefficient, range_messages, used, volts_per_pe, Checked},
+    report::{coefficient, used, volts_per_pe, Checked, Watch},
     system::{Pe, Ph, System},
 };
 use labaxis_chem::Msg;
 use labaxis_data::base;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -78,7 +78,7 @@ struct Grid<'a> {
     known: HashMap<(usize, usize), u8>,
     volts: f64,
     solved: usize,
-    messages: BTreeMap<String, Msg>,
+    watch: Watch,
     constants: Vec<Constant>,
 }
 
@@ -93,6 +93,7 @@ impl Grid<'_> {
         };
         let j = self.target;
         let p = self.p;
+        self.watch.see(p, &r);
         // Si hay sólidos del elemento manda el más abundante; si no, la especie
         // disuelta que más elemento contiene.
         let solid = r
@@ -118,9 +119,6 @@ impl Grid<'_> {
             .iter()
             .position(|n| n.0 == *name && n.1 == is_solid);
         found.unwrap_or_else(|| {
-            for m in range_messages(p, &r) {
-                self.messages.insert(m.code.clone(), m);
-            }
             for c in used(p, &r) {
                 if !self
                     .constants
@@ -147,6 +145,13 @@ fn run(s: &System, d: &Pourbaix, cancel: Cancel) -> Result<Checked<Map>, Msg> {
             "axes",
             "Los intervalos de pH o de potencial no son válidos.",
             "The pH or potential ranges are not valid.",
+        ));
+    }
+    if d.element == "O" || d.element == "H" {
+        return Err(Msg::new(
+            "element",
+            "El oxígeno y el hidrógeno son los del agua: sus límites ya se dibujan en cualquier diagrama. Elige otro elemento, como Fe, Mn, Cu o Cr.",
+            "Oxygen and hydrogen belong to the water: their limits are drawn on every diagram. Choose another element, such as Fe, Mn, Cu or Cr.",
         ));
     }
     let states = base()
@@ -193,7 +198,7 @@ fn run(s: &System, d: &Pourbaix, cancel: Cancel) -> Result<Checked<Map>, Msg> {
         known: HashMap::new(),
         volts,
         solved: 0,
-        messages: BTreeMap::new(),
+        watch: Watch::new(&p),
         constants: Vec::new(),
     };
     let at = |i: usize, k: usize| {
@@ -324,7 +329,8 @@ fn run(s: &System, d: &Pourbaix, cancel: Cancel) -> Result<Checked<Map>, Msg> {
     let k = crate::build::constant_at(o2, s.celsius);
     let line = |pe0: f64| [d.ph[0], d.ph[1]].map(|ph| [ph, (pe0 - ph) * volts]);
     let holes = cells.iter().filter(|c| **c == NONE).count();
-    let mut warnings: Vec<Msg> = g.messages.into_values().collect();
+    g.watch.ignore_water(&p);
+    let mut warnings = g.watch.messages(&p);
     if holes == cells.len() {
         return Err(Msg::new(
             "no_solution",
@@ -501,7 +507,7 @@ pub fn standard_potential(log_k: f64, n: f64, celsius: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{activity::Activity, report::Status, system::Solids};
+    use crate::{activity::Activity, system::Solids};
 
     fn iron(solids: Solids) -> System {
         System {
@@ -545,7 +551,9 @@ mod tests {
     fn iron_with_solids() {
         let s = iron(Solids::List(vec!["Ferrihydrite".into(), "Fe(OH)2".into()]));
         let r = compute(&s, &Pourbaix::default(), &|| false);
-        assert_eq!(r.status, Status::Verified, "{:?}", r.warnings);
+        // La hematites y la goethita son más estables que lo que se permite.
+        let codes: Vec<&str> = r.warnings.iter().map(|m| m.code.as_str()).collect();
+        assert_eq!(codes, ["oversaturated"]);
         let m = r.value.unwrap();
         for n in ["Fe+2", "Fe+3", "Ferrihydrite"] {
             assert!(m.regions.iter().any(|r| r.name == n), "{n}");

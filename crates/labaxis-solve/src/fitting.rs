@@ -5,11 +5,11 @@ use crate::{
     diagram::{cancelled, Cancel},
     kinetics::{self, Kinetics, Law},
     report::{volts_per_pe, Checked, Status},
-    system::{Input, System},
+    system::{Input, Shift, System},
     titration::{self, Runner, Titration},
 };
 use labaxis_chem::{num, Msg};
-use labaxis_data::base;
+use labaxis_data::{base, Kind};
 use labaxis_numeric::fit::{fit, Failure, Fit, Param};
 use serde::{Deserialize, Serialize};
 
@@ -355,9 +355,10 @@ fn run_titration(
     let mut search = Vec::new();
     let mut names = Vec::new();
     // Especies que mueve cada parámetro y constante de partida.
-    let mut moves: Vec<Vec<(String, f64)>> = Vec::new();
+    let mut moves: Vec<(bool, Vec<(String, f64)>)> = Vec::new();
     for q in &d.params {
         let mut family = Vec::new();
+        let mut phase = false;
         let (param, name, unit) = match q {
             TitrationParam::Sample(n) | TitrationParam::Titrant(n) => {
                 let sample = matches!(q, TitrationParam::Sample(_));
@@ -394,6 +395,7 @@ fn run_titration(
                     .find(|c| c.name == *n)
                     .ok_or_else(|| missing(n))?;
                 family = vec![(n.clone(), 1.0)];
+                phase = matches!(c.kind, Kind::Solid | Kind::Gas);
                 let k = c.log_k_t;
                 let p = Param {
                     start: k,
@@ -458,7 +460,7 @@ fn run_titration(
         };
         search.push(param);
         names.push((name, unit.to_owned()));
-        moves.push(family);
+        moves.push((phase, family));
     }
     let starts: Vec<f64> = search.iter().map(|p| p.start).collect();
     let apply = |x: &[f64]| -> Applied {
@@ -483,8 +485,12 @@ fn run_titration(
                 TitrationParam::VolumeZero => a.zero = x[k],
                 _ => {
                     let d = x[k] - starts[k];
-                    a.s.shifts
-                        .extend(moves[k].iter().map(|(n, f)| (n.clone(), f * d)));
+                    let (phase, family) = &moves[k];
+                    a.s.shifts.extend(family.iter().map(|(n, f)| Shift {
+                        name: n.clone(),
+                        phase: *phase,
+                        by: f * d,
+                    }));
                 }
             }
         }
@@ -993,7 +999,7 @@ mod tests {
     fn acetic(c: f64, dk: f64) -> (System, Titration) {
         let mut s = System::with(&[("CH3COOH", c)]);
         if dk != 0.0 {
-            s.shifts.push(("H(Acetate)".into(), dk));
+            s.shifts.push(shift("H(Acetate)", dk));
         }
         let t = Titration {
             titrant: vec![Input {
@@ -1086,7 +1092,7 @@ mod tests {
             let mut s = System::with(&[("H3PO4", 0.05)]);
             if d != 0.0 {
                 // pKa de H2PO4−: mueve también H3PO4.
-                s.shifts = vec![("H2PO4-".into(), d), ("H3PO4".into(), d)];
+                s.shifts = vec![shift("H2PO4-", d), shift("H3PO4", d)];
             }
             s
         };
@@ -1127,6 +1133,14 @@ mod tests {
         ];
         let f = fit_titration(&s, &t, &d, &never).value.unwrap();
         assert!((f.params[1].value - 0.02).abs() < 1e-6, "{:?}", f.params);
+    }
+
+    fn shift(name: &str, by: f64) -> Shift {
+        Shift {
+            name: name.into(),
+            phase: false,
+            by,
+        }
     }
 
     fn rates(k: &[(&str, Law)]) -> Vec<Rate> {

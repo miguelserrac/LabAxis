@@ -1,16 +1,15 @@
 //! Valoraciones: un equilibrio por volumen añadido, con dilución.
 
 use crate::{
-    build::{Constant, Problem},
+    build::{written_charge, Constant, Problem},
     diagram::{cancelled, Cancel},
     equilibrium::{Solver, State},
-    report::{oversaturated, range_messages, used, volts_per_pe, Checked},
-    system::{Input, Pe, System},
+    report::{lone_ions, several_ph, used, volts_per_pe, Checked, Watch},
+    system::{Input, Pe, Ph, System},
 };
-use labaxis_chem::Msg;
+use labaxis_chem::{num, Msg};
 use labaxis_data::base;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// Magnitud que se sigue.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -60,6 +59,9 @@ pub struct Equivalence {
     pub ph: f64,
     /// Pendiente en ese punto, por mL.
     pub slope: f64,
+    /// Distancia relativa entre el máximo y el centro del salto a media altura.
+    /// Un salto asimétrico tiene el máximo fuera de la equivalencia.
+    pub skew: f64,
 }
 
 /// Recta de Gran con el volumen que predice.
@@ -159,6 +161,13 @@ impl<'a> Runner<'a> {
                     "To follow the potential, enable redox equilibrium and couple the elements that change oxidation state.",
                 ))
             }
+            Signal::Ph if matches!(s.ph, Ph::Fixed(_)) => {
+                return Err(Msg::new(
+                    "signal",
+                    "Con el pH fijado la curva de pH es una recta. Calcula el pH por balance de carga o sigue otra señal.",
+                    "With the pH fixed the pH curve is a flat line. Let the charge balance set the pH or follow another signal.",
+                ))
+            }
             _ => None,
         };
         Ok(Runner {
@@ -185,6 +194,7 @@ impl<'a> Runner<'a> {
             self.solver.totals[j] =
                 (self.sample[j] * self.volume + self.titrant[j] * (v - blank)) / total;
         }
+        self.solver.dilution = (total / self.volume).ln();
         self.solver.solve()
     }
 
@@ -281,8 +291,7 @@ fn run(s: &System, t: &Titration, cancel: Cancel) -> Result<Checked<Curve>, Msg>
     let potential = map(&|s| r.potential(s));
     let slope = derivative(&v, &signal);
     // Avisos del punto más desfavorable de la curva.
-    let mut messages: BTreeMap<String, Msg> = BTreeMap::new();
-    let mut saturation = vec![f64::NEG_INFINITY; p.phases.len()];
+    let mut watch = Watch::new(&p);
     let mut constants: Vec<Constant> = Vec::new();
     let states: Vec<&State> = rows.iter().filter_map(|x| x.1.as_ref()).collect();
     let strongest = states.iter().max_by(|a, b| a.ionic.total_cmp(&b.ionic));
@@ -291,9 +300,6 @@ fn run(s: &System, t: &Titration, cancel: Cancel) -> Result<Checked<Curve>, Msg>
         &states[states.len() / 2],
         &states[states.len() - 1],
     ]) {
-        for m in range_messages(&p, x) {
-            messages.entry(m.code.clone()).or_insert(m);
-        }
         for c in used(&p, x) {
             if !constants
                 .iter()
@@ -304,12 +310,19 @@ fn run(s: &System, t: &Titration, cancel: Cancel) -> Result<Checked<Curve>, Msg>
         }
     }
     for x in &states {
-        for (a, b) in saturation.iter_mut().zip(&x.saturation) {
-            *a = a.max(*b);
+        watch.see(&p, x);
+    }
+    let mut warnings = watch.messages(&p);
+    for k in 0..=4 {
+        let _ = r.state(t.end * f64::from(k) / 4.0);
+        if let Some(m) = several_ph(&r.solver.other_ph()) {
+            warnings.push(m);
+            break;
         }
     }
-    let mut warnings: Vec<Msg> = messages.into_values().collect();
-    warnings.extend(oversaturated(&p, &saturation));
+    if p.balance && p.ions == 0.0 {
+        warnings.extend(lone_ions(written_charge(&t.titrant)));
+    }
     let mut notes = Vec::new();
     // El primer punto de una valoración redox no define el potencial.
     let only_start = gaps == 1 && rows[0].1.is_none();
@@ -356,6 +369,16 @@ fn run(s: &System, t: &Titration, cancel: Cancel) -> Result<Checked<Curve>, Msg>
     } else {
         Vec::new()
     };
+    let uneven = equivalence.iter().filter(|e| e.skew > 1e-3);
+    let uneven: Vec<String> = uneven.map(|e| num::sig(e.volume, 4)).collect();
+    if !uneven.is_empty() {
+        let list = uneven.join(", ");
+        warnings.push(Msg::new(
+            "uneven_jump",
+            format!("El salto de {list} mL es asimétrico o poco brusco: el máximo de la derivada no coincide del todo con la equivalencia estequiométrica. Usa disoluciones más concentradas para acercarlo."),
+            format!("The jump at {list} mL is uneven or not sharp: the maximum of the derivative does not quite match the stoichiometric equivalence. Use more concentrated solutions to bring it closer."),
+        ));
+    }
     if equivalence.is_empty() {
         notes.push(Msg::new(
             "no_equivalence",
@@ -431,15 +454,38 @@ fn equivalence(r: &mut Runner, v: &[f64], y: &[f64], slope: &[f64], end: f64) ->
         let Ok(s) = r.state(x) else { continue };
         let signal = r.read(&s);
         if signal.is_finite() && (y[i] - signal).abs() < 5.0 {
+            let skew = skew(r, v, slope, i, x, h);
             out.push(Equivalence {
                 volume: x,
                 signal,
                 ph: -s.log_activity(r.p.hydrogen),
                 slope: r.slope(x, h).unwrap_or(slope[i]),
+                skew,
             });
         }
     }
     out
+}
+
+/// Asimetría a media altura del máximo de la derivada en `x`, cercano a `v[i]`.
+fn skew(r: &mut Runner, v: &[f64], slope: &[f64], i: usize, x: f64, h: f64) -> f64 {
+    let half = 0.5 * r.slope(x, h).map_or(0.0, f64::abs);
+    let low = |k: &usize| !(slope[*k].abs() > half);
+    let left = (0..i).rev().find(low).unwrap_or(0);
+    let right = (i + 1..v.len()).find(low).unwrap_or(v.len() - 1);
+    let mut edge = |mut far: f64| {
+        let mut near = x;
+        for _ in 0..30 {
+            let m = 0.5 * (near + far);
+            if r.slope(m, h).is_some_and(|s| s.abs() > half) {
+                near = m;
+            } else {
+                far = m;
+            }
+        }
+        near
+    };
+    ((0.5 * (edge(v[left]) + edge(v[right])) - x) / x).abs()
 }
 
 /// Máximos claros del valor absoluto de la derivada, sin contar los extremos.
@@ -501,12 +547,12 @@ fn gran(v: &[f64], ph: &[f64], v0: f64, first: Option<f64>, last: Option<f64>) -
                 .zip(ph)
                 .map(|(v, p)| (v0 + v) * before(*p))
                 .collect(),
-            first.map(|e| (0.6 * e, 0.95 * e)),
+            first.map(|e| (0.8 * e, 0.97 * e)),
         ),
         (
             "weak",
             v.iter().zip(ph).map(|(v, p)| v * before(*p)).collect(),
-            first.map(|e| (0.6 * e, 0.95 * e)),
+            first.map(|e| (0.8 * e, 0.97 * e)),
         ),
         (
             "excess",
@@ -514,10 +560,10 @@ fn gran(v: &[f64], ph: &[f64], v0: f64, first: Option<f64>, last: Option<f64>) -
                 .zip(ph)
                 .map(|(v, p)| (v0 + v) * after(*p))
                 .collect(),
-            last.map(|e| (1.05 * e, 1.4 * e)),
+            last.map(|e| (1.03 * e, 1.2 * e)),
         ),
     ];
-    table
+    let mut out: Vec<Gran> = table
         .into_iter()
         .map(|(kind, y, window)| {
             let (from, to) = window.unwrap_or((0.0, 0.0));
@@ -528,17 +574,31 @@ fn gran(v: &[f64], ph: &[f64], v0: f64, first: Option<f64>, last: Option<f64>) -
                 .map(|(a, b)| (*a, *b))
                 .collect();
             let (volume, r2) = line(&pts);
+            // Si no es una recta de verdad, cada mitad corta en un sitio y no
+            // sirve para extrapolar, por alto que sea R².
+            let (left, right) = pts.split_at(pts.len() / 2);
+            let straight = |x: f64| {
+                [left, right].iter().all(|h| {
+                    let cut = line(h).0;
+                    cut.is_some_and(|c| (c - x).abs() < 2e-3 * x.abs())
+                })
+            };
             Gran {
                 kind: kind.into(),
                 y,
-                // Una curva que no es recta no sirve para extrapolar.
-                volume: volume.filter(|_| r2 > 0.99 && window.is_some()),
+                volume: volume.filter(|x| window.is_some() && r2 > 0.99997 && straight(*x)),
                 from,
                 to,
                 r2,
             }
         })
-        .collect()
+        .collect();
+    // Antes de la equivalencia solo vale una: la del ácido fuerte o la del débil.
+    if out[0].volume.is_some() && out[1].volume.is_some() {
+        let worse = usize::from(out[0].r2 >= out[1].r2);
+        out[worse].volume = None;
+    }
+    out
 }
 
 /// Corte con el eje horizontal y R² de la recta por unos puntos.

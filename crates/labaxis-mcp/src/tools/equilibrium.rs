@@ -155,7 +155,7 @@ enum QuantityArg {
     Fraction,
     /// log10 of the molality of every species.
     LogC,
-    /// log10 of what dissolves of a solid in excess.
+    /// log10 of the total dissolved in the presence of a solid in excess.
     Solubility,
     /// Buffer capacity in mol/kg per pH unit, against pH.
     BufferCapacity,

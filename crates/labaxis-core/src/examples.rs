@@ -259,8 +259,8 @@ pub fn all() -> &'static [Example] {
             es: "Solubilidad del hidróxido de aluminio",
             en: "Solubility of aluminium hydroxide",
             about: [
-                "La gibbsita es anfótera: se disuelve en ácido y en base.",
-                "Gibbsite is amphoteric: it dissolves in acid and in base.",
+                "La gibbsita es anfótera: se disuelve en ácido y en base. El aviso recuerda que el diásporo, que tarda mucho en formarse, es aún menos soluble.",
+                "Gibbsite is amphoteric: it dissolves in acid and in base. The warning is a reminder that diaspore, which forms very slowly, is even less soluble.",
             ],
             make: |d| {
                 d.system = System::with(&[("AlCl3", 0.0)]);
@@ -280,8 +280,8 @@ pub fn all() -> &'static [Example] {
             es: "Diagrama de Pourbaix del hierro",
             en: "Pourbaix diagram of iron",
             about: [
-                "Especies predominantes de hierro 10⁻⁵ mol/L frente a pH y potencial, con los sólidos hidratados que se forman pronto.",
-                "Predominant species of 10⁻⁵ mol/L iron against pH and potential, with the hydrated solids that form quickly.",
+                "Especies predominantes de hierro 10⁻⁵ mol/L frente a pH y potencial, con los sólidos hidratados que se forman pronto. El aviso nombra los óxidos más estables, que no se han permitido.",
+                "Predominant species of 10⁻⁵ mol/L iron against pH and potential, with the hydrated solids that form quickly. The warning names the more stable oxides, which have not been allowed.",
             ],
             make: |d| {
                 d.system = System {
@@ -627,7 +627,7 @@ mod tests {
                     let want: &[&str] = match e.id {
                         "arrhenius_fit" | "vant_hoff_fit" => &["correlated"],
                         "kw_temperature" => &["constant_dh"],
-                        "permanganate" => &["oversaturated"],
+                        "permanganate" | "gibbsite" | "iron_pourbaix" => &["oversaturated"],
                         _ => &[],
                     };
                     assert_eq!(codes, want, "{}: {w:?}", e.id);

@@ -3,7 +3,7 @@
 
 use crate::{
     activity::{debye_a, Activity, LN10, R},
-    system::{Pe, Ph, Solids, System},
+    system::{Custom, Input, Pe, Ph, Solids, System},
 };
 use labaxis_chem::{balance::Equation, Msg};
 use labaxis_data::{base, charge, reagent, Base, Kind, Reaction, Review};
@@ -133,12 +133,48 @@ pub struct Problem {
     pub undefined: Vec<String>,
     /// Componentes nuevos de las reacciones propias sin concentración.
     pub loose: Vec<String>,
+    /// Especies propias que no actúan porque su reacción necesita un pe.
+    pub idle: Vec<String>,
+    /// Carga neta de las sustancias tal como se han escrito, en eq/kg.
+    pub ions: f64,
     /// Cómo se reparte cada entrada en componentes.
     pub parts: Vec<Vec<(usize, f64)>>,
 }
 
 fn err(code: &str, es: String, en: String) -> Msg {
     Msg::new(code, es, en)
+}
+
+fn own_error(name: &str, es: &str, en: &str) -> Msg {
+    err(
+        "custom",
+        format!("Especie propia {name}: {es}"),
+        format!("Custom species {name}: {en}"),
+    )
+}
+
+/// Carga neta de una lista de sustancias; cero si todas son neutras o si los
+/// iones se compensan.
+pub fn written_charge(inputs: &[Input]) -> f64 {
+    let b = base();
+    let of = |n: &str| {
+        let known = b.master(n).is_some() || b.species(n).is_some();
+        match labaxis_chem::Formula::parse(n) {
+            Ok(f) if !known => f.charge,
+            _ => charge(n),
+        }
+    };
+    let (mut q, mut size) = (0.0, 0.0);
+    for i in inputs {
+        let z = f64::from(of(i.name.trim())) * i.total;
+        q += z;
+        size += z.abs();
+    }
+    if q.abs() > 1e-3 * size {
+        q
+    } else {
+        0.0
+    }
 }
 
 /// log10 K a otra temperatura.
@@ -166,6 +202,7 @@ pub fn combine(eq: &Equation) -> Option<(f64, Option<f64>, Vec<Constant>)> {
         used: HashMap::new(),
         custom: Vec::new(),
         masters: Vec::new(),
+        idle: Vec::new(),
     };
     let mut sum = Expr::default();
     let mut dh = Some(0.0);
@@ -263,6 +300,8 @@ struct Builder<'a> {
     custom: Vec<(String, Expr, bool)>,
     /// Componentes nuevos, que no son de la base.
     masters: Vec<String>,
+    /// Especies propias cuya reacción lleva electrones, sin un pe definido.
+    idle: Vec<String>,
 }
 
 impl Builder<'_> {
@@ -281,8 +320,11 @@ impl Builder<'_> {
     /// Aplica el valor que está probando un ajuste.
     fn shift(&mut self, i: usize) {
         let c = &mut self.constants[i];
-        let d: f64 = (self.s.shifts.iter().filter(|x| x.0 == c.name))
-            .map(|x| x.1)
+        let phase = matches!(c.kind, Kind::Solid | Kind::Gas);
+        let all = self.s.shifts.iter();
+        let d: f64 = all
+            .filter(|x| x.name == c.name && x.phase == phase)
+            .map(|x| x.by)
             .sum();
         if d != 0.0 {
             c.correction = format!("log K tabulado: {}", labaxis_chem::num::sig(c.log_k, 6));
@@ -312,8 +354,8 @@ impl Builder<'_> {
 
     /// Nombre de la base para una especie escrita de otra forma.
     fn called<'n>(&self, n: &'n str) -> &'n str {
-        if self.is_master(n) || self.b.species(n).is_some() || self.custom.iter().any(|c| c.0 == n)
-        {
+        let own = self.custom.iter().any(|c| c.0 == n && !c.2);
+        if self.is_master(n) || self.b.species(n).is_some() || own {
             return n;
         }
         self.b.alias(n).unwrap_or(n)
@@ -331,22 +373,60 @@ impl Builder<'_> {
         Some(self.expr(r))
     }
 
-    fn read_custom(&mut self) -> Result<(), Msg> {
+    /// Término de la reacción que define una especie propia. Las especies
+    /// maestras no se pueden redefinir: `NH3 + H+ = NH4+` da la constante de NH3.
+    fn defined<'e>(&self, c: &Custom, eq: &'e Equation) -> Option<&'e str> {
+        let master = |n: &str| {
+            let n = self.called(n);
+            n == "H2O" || n == "e-" || self.b.master(n).is_some()
+        };
+        let mut terms = eq.left.iter().chain(&eq.right);
+        let written = c.name.trim();
+        if c.solid || !master(written) {
+            return terms.find(|t| t.name == written).map(|t| t.name.as_str());
+        }
+        let mut rest = terms.filter(|t| t.name != written && !master(&t.name));
+        let only = rest.next().filter(|t| t.coeff == 1.0)?;
+        rest.next().is_none().then_some(only.name.as_str())
+    }
+
+    /// Las especies propias, cada una después de las que usa.
+    fn sorted(&self) -> Result<Vec<(Custom, Equation, String)>, Msg> {
+        let mut left = Vec::new();
         for c in &self.s.custom {
-            let written = c.name.trim();
+            let eq = Equation::parse(&c.reaction).map_err(|m| own_error(&c.name, &m.es, &m.en))?;
+            let name = self.defined(c, &eq).unwrap_or(c.name.trim()).to_owned();
+            left.push((c.clone(), eq, name));
+        }
+        let mut out = Vec::new();
+        while !left.is_empty() {
+            let uses = |a: &(Custom, Equation, String), b: &(Custom, Equation, String)| {
+                let mut terms = a.1.left.iter().chain(&a.1.right);
+                !b.0.solid && b.2 != a.2 && terms.any(|t| self.called(&t.name) == self.called(&b.2))
+            };
+            let ready = (0..left.len()).find(|i| !left.iter().any(|b| uses(&left[*i], b)));
+            let i = ready.ok_or_else(|| {
+                own_error(
+                    &left[0].2,
+                    "depende de otra especie propia que a su vez depende de ella.",
+                    "it depends on another custom species that in turn depends on it.",
+                )
+            })?;
+            out.push(left.remove(i));
+        }
+        Ok(out)
+    }
+
+    fn read_custom(&mut self) -> Result<(), Msg> {
+        for (c, eq, written) in self.sorted()? {
+            let written = written.as_str();
             // Con el nombre de la base sustituye a la suya en vez de duplicarla.
             let name = if c.solid {
                 written
             } else {
                 self.called(written)
             };
-            let here = |es: &str, en: &str| {
-                err(
-                    "custom",
-                    format!("Especie propia {name}: {es}"),
-                    format!("Custom species {name}: {en}"),
-                )
-            };
+            let here = |es: &str, en: &str| own_error(name, es, en);
             if c.source.trim().is_empty() {
                 return Err(here(
                     "falta la fuente de la constante.",
@@ -356,7 +436,20 @@ impl Builder<'_> {
             if !c.log_k.is_finite() {
                 return Err(here("falta log K.", "log K is missing."));
             }
-            let eq = Equation::parse(&c.reaction).map_err(|m| here(&m.es, &m.en))?;
+            if !c.solid && (name == "H2O" || self.b.master(name).is_some()) {
+                return Err(here(
+                    "es una especie básica de la base y no se puede redefinir. Escribe la reacción que forma otra especie a partir de ella.",
+                    "it is a basic species of the database and cannot be redefined. Write the reaction that forms another species from it.",
+                ));
+            }
+            if self.custom.iter().any(|x| x.0 == name && x.2 == c.solid)
+                || self.idle.iter().any(|x| x == name)
+            {
+                return Err(here(
+                    "está escrita dos veces. Deja una sola.",
+                    "it is written twice. Keep only one.",
+                ));
+            }
             let on_right = eq.right.iter().find(|t| t.name == written);
             let on_left = eq.left.iter().find(|t| t.name == written);
             let (own, formation) = match (on_right, on_left) {
@@ -413,6 +506,14 @@ impl Builder<'_> {
                     ));
                 }
             }
+            // Sin un pe, un par redox no actúa: cada estado va por su cuenta.
+            if self.s.pe == Pe::Off && e.nu.get("e-").is_some_and(|v| v.abs() > 1e-9) {
+                if !c.solid && self.b.species(name).is_none() {
+                    self.masters.push(name.to_owned());
+                }
+                self.idle.push(name.to_owned());
+                continue;
+            }
             let log_k_t = at_temperature(c.log_k, c.delta_h, None, self.s.celsius);
             let i = self.constants.len();
             self.constants.push(Constant {
@@ -454,7 +555,8 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// Reparto de una entrada en especies maestras, sin H+, agua ni electrones.
+    /// Reparto de una entrada en especies maestras, sin H+ ni agua. Los
+    /// electrones solo cuentan si hay un pe.
     fn split(&mut self, name: &str) -> Result<Vec<(String, f64)>, Msg> {
         let n = name.trim();
         if n == "H+" || n == "OH-" || n == "H2O" || n == "e-" {
@@ -474,12 +576,22 @@ impl Builder<'_> {
                 .map(|(s, k)| ((*s).to_owned(), *k))
                 .collect());
         }
+        let redox = self.s.pe != Pe::Off;
         if let Some(e) = self.formation(self.called(n)) {
             return Ok(e
                 .nu
                 .into_iter()
-                .filter(|(s, _)| s != "H+" && s != "H2O" && s != "e-")
+                .filter(|(s, _)| s != "H+" && s != "H2O" && (redox || s != "e-"))
                 .collect());
+        }
+        // Sal doble: cada parte, con su coeficiente.
+        let salts = labaxis_data::salt_parts(n);
+        if salts.len() > 1 {
+            let mut out = Vec::new();
+            for (k, part) in salts.into_iter().filter(|p| p.1 != "H2O") {
+                out.extend(self.split(part)?.into_iter().map(|(m, v)| (m, v * k)));
+            }
+            return Ok(out);
         }
         // `Fe3+` o `SO42-` se escriben de otra forma en la base.
         let f = labaxis_chem::Formula::parse(n).ok();
@@ -526,6 +638,7 @@ impl Problem {
             used: HashMap::new(),
             custom: Vec::new(),
             masters: Vec::new(),
+            idle: Vec::new(),
         };
         b.read_custom()?;
         // Total de cada especie maestra, sumando todas las entradas.
@@ -571,7 +684,14 @@ impl Problem {
         let has_pe = s.pe != Pe::Off;
         let coupled = |e: &str| has_pe && s.coupled.iter().any(|c| c == e);
         // Gases: sus componentes entran aunque no se hayan escrito.
-        for g in &s.gases {
+        for (n, g) in s.gases.iter().enumerate() {
+            if s.gases[..n].iter().any(|x| x.name == g.name) {
+                return Err(err(
+                    "gas",
+                    format!("{} está dos veces. Deja uno solo.", g.name),
+                    format!("{} is listed twice. Keep only one.", g.name),
+                ));
+            }
             let r =
                 b.b.phase(&g.name)
                     .filter(|r| r.kind == Kind::Gas)
@@ -730,7 +850,7 @@ impl Problem {
         let h = 0;
         let electron = at.get("e-").copied();
         let mut loose = b.masters.clone();
-        loose.retain(|m| !names.contains(m));
+        loose.retain(|m| !names.contains(m) && !b.idle.contains(m));
         loose.dedup();
         let mut fixed = vec![None; names.len()];
         if let Ph::Fixed(p) = s.ph {
@@ -806,13 +926,21 @@ impl Problem {
                 .iter()
                 .all(|(m, _)| m == "H2O" || at.contains_key(m.as_str()) || basis.contains_key(m))
         };
-        let taken: Vec<String> = b.custom.iter().map(|c| c.0.clone()).collect();
-        for r in &b.b.reactions {
-            if r.kind == Kind::Aqueous
-                && reachable(r, &basis)
-                && !excluded(&r.name)
-                && !taken.contains(&r.name)
-            {
+        // Una especie disuelta y un sólido pueden llamarse igual.
+        let taken = |n: &str, solid: bool| b.custom.iter().any(|c| c.0 == n && c.2 == solid);
+        let replaced: Vec<bool> =
+            b.b.reactions
+                .iter()
+                .map(|r| taken(&r.name, r.kind != Kind::Aqueous))
+                .collect();
+        let own_solids: Vec<String> = b
+            .custom
+            .iter()
+            .filter(|c| c.2)
+            .map(|c| c.0.clone())
+            .collect();
+        for (r, replaced) in b.b.reactions.iter().zip(&replaced) {
+            if r.kind == Kind::Aqueous && reachable(r, &basis) && !excluded(&r.name) && !replaced {
                 let x = b.expr(r);
                 push(&r.name, &to_basis(&x), &mut species);
             }
@@ -830,9 +958,9 @@ impl Problem {
             Solids::All => true,
             Solids::List(v) => v.iter().any(|x| x == n),
         };
-        for r in &b.b.reactions {
+        for (r, replaced) in b.b.reactions.iter().zip(&replaced) {
             let gas = r.kind == Kind::Gas;
-            if !(gas || r.kind == Kind::Solid) || taken.contains(&r.name) || excluded(&r.name) {
+            if !(gas || r.kind == Kind::Solid) || *replaced || excluded(&r.name) {
                 continue;
             }
             let electrons = r.stoichiometry.iter().any(|(m, _)| m == "e-");
@@ -920,7 +1048,7 @@ impl Problem {
         }
         if let Solids::List(v) = &s.solids {
             for n in v {
-                if b.b.phase(n).is_none() && !taken.contains(n) {
+                if b.b.phase(n).is_none() && !own_solids.contains(n) {
                     return Err(err(
                         "solid",
                         format!("El sólido {n} no está en la base."),
@@ -998,6 +1126,8 @@ impl Problem {
             celsius: s.celsius,
             undefined,
             loose,
+            idle: b.idle,
+            ions: written_charge(&s.inputs),
             parts: index_parts,
         })
     }

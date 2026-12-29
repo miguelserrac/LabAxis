@@ -5,7 +5,7 @@ use crate::{
     activity::LN10,
     build::{Constant, GasIn, Problem},
     equilibrium::{Solver, State},
-    report::{coefficient, dissolved, range_messages, used, Checked},
+    report::{coefficient, dissolved, several_ph, used, Checked, Watch},
     system::{Pe, Ph, System},
 };
 use labaxis_chem::Msg;
@@ -41,7 +41,7 @@ pub enum Quantity {
     Fraction,
     /// log10 de la molalidad de todas las especies.
     LogC,
-    /// log10 de lo que se disuelve de un sólido presente en exceso.
+    /// log10 del total disuelto en presencia de un sólido en exceso.
     Solubility,
     /// Capacidad tampón, en mol/kg por unidad de pH.
     Buffer,
@@ -113,7 +113,18 @@ pub fn component_of(p: &Problem, name: &str) -> Option<usize> {
     if let Some(j) = p.component(name) {
         return Some(j);
     }
-    let m = base().master(name)?;
+    let name = base().alias(name).unwrap_or(name);
+    if let Some(j) = p.component(name) {
+        return Some(j);
+    }
+    let Some(m) = base().master(name) else {
+        // `HPO4-2` se reparte igual que `PO4-3`, su único componente propio.
+        let s = p.species.iter().find(|s| s.name == name)?;
+        let mut own =
+            (s.nu.iter().map(|x| x.0)).filter(|j| *j != p.hydrogen && Some(*j) != p.electron);
+        let j = own.next()?;
+        return own.next().is_none().then_some(j);
+    };
     // Con el par acoplado, el componente puede ser otro estado del elemento.
     p.components.iter().position(|c| {
         base()
@@ -131,7 +142,13 @@ fn run(s: &System, d: &Diagram, cancel: Cancel) -> Result<Checked<Curves>, Msg> 
     }
     let mut sys = s.clone();
     match &d.variable {
-        Variable::Ph => sys.ph = Ph::Fixed(d.from.max(-3.0)),
+        Variable::Ph if d.from < -3.0 || d.to > 17.0 => {
+            return Err(bad(
+                "El eje de pH debe estar entre −3 y 17.",
+                "The pH axis must be between −3 and 17.",
+            ))
+        }
+        Variable::Ph => sys.ph = Ph::Fixed(d.from),
         Variable::Pe => {
             if sys.pe == Pe::Off || sys.coupled.is_empty() {
                 return Err(bad(
@@ -186,11 +203,22 @@ fn run(s: &System, d: &Diagram, cancel: Cancel) -> Result<Checked<Curves>, Msg> 
         _ => None,
     };
     let free = match &d.variable {
-        Variable::Free(n) => Some(component_of(&p, n).ok_or_else(|| {
-            bad(
-                "Elige como eje un componente del sistema.",
-                "Choose a component of the system as the axis.",
-            )
+        // Con el par acoplado solo uno de los estados es el componente.
+        Variable::Free(n) => Some(p.component(n).or_else(|| p.component(base().alias(n)?)).ok_or_else(|| {
+            match component_of(&p, n) {
+                Some(j) => {
+                    let other = base().display(&p.components[j].name);
+                    Msg::new(
+                        "diagram",
+                        format!("Con el par redox acoplado, el eje debe ser {other}. Elige esa especie o desacopla el elemento."),
+                        format!("With the redox couple linked, the axis must be {other}. Choose that species or uncouple the element."),
+                    )
+                }
+                None => bad(
+                    "Elige como eje un componente del sistema.",
+                    "Choose a component of the system as the axis.",
+                ),
+            }
         })?),
         _ => None,
     };
@@ -206,10 +234,19 @@ fn run(s: &System, d: &Diagram, cancel: Cancel) -> Result<Checked<Curves>, Msg> 
         }
         _ => None,
     };
+    // La sustancia del eje puede estar escrita en varias filas.
+    let present: f64 = input.map_or(0.0, |i| {
+        let same = s.inputs.iter().filter(|x| x.name == s.inputs[i].name);
+        same.map(|x| x.total).sum()
+    });
     let mut solver = Solver::new(&p);
-    let mut worst: BTreeMap<String, Msg> = BTreeMap::new();
+    let mut watch = Watch::new(&p);
     let mut constants: Vec<Constant> = Vec::new();
     let mut last_error = None;
+    // De vez en cuando se mira si el pH calculado es el único.
+    let mut seen = 0;
+    let every = (d.points / 4).max(1);
+    let mut several: Option<Msg> = None;
     let mut eval = |x: f64, solver: &mut Solver| -> Option<Point> {
         let r = match &d.variable {
             Variable::Celsius => {
@@ -218,18 +255,17 @@ fn run(s: &System, d: &Diagram, cancel: Cancel) -> Result<Checked<Curves>, Msg> 
                     ..sys.clone()
                 };
                 let mut q = Problem::with_components(&t, &extra).ok()?;
-                q.gases.clone_from(&p.gases);
+                // Los gases ya van a esta temperatura; falta el sólido en exceso.
+                let own = q.gases.len();
+                q.gases.extend(&p.gases[own..]);
                 q.phases
                     .iter_mut()
                     .zip(&p.phases)
                     .for_each(|(a, b)| a.allowed = b.allowed);
                 let r = Solver::new(&q).solve();
                 r.map(|r| {
-                    (
-                        point(&q, &r, d, target, solver),
-                        range_messages(&q, &r),
-                        used(&q, &r),
-                    )
+                    watch.see(&q, &r);
+                    (point(&q, &r, d, target, solver), used(&q, &r))
                 })
             }
             v => {
@@ -245,7 +281,7 @@ fn run(s: &System, d: &Diagram, cancel: Cancel) -> Result<Checked<Curves>, Msg> 
                         if let Some(i) = input {
                             let mut t = p.totals.clone();
                             for (j, k) in &p.parts[i] {
-                                t[*j] += k * (10f64.powf(x) - s.inputs[i].total);
+                                t[*j] += k * (10f64.powf(x) - present);
                             }
                             solver.totals = t;
                         }
@@ -253,18 +289,17 @@ fn run(s: &System, d: &Diagram, cancel: Cancel) -> Result<Checked<Curves>, Msg> 
                     Variable::Celsius => {}
                 }
                 solver.solve().map(|r| {
-                    let y = point(&p, &r, d, target, solver);
-                    (y, range_messages(&p, &r), used(&p, &r))
+                    watch.see(&p, &r);
+                    (point(&p, &r, d, target, solver), used(&p, &r))
                 })
             }
         };
         match r {
-            Ok((y, w, c)) => {
-                for m in w {
-                    // Se conserva el aviso del último punto, que en los
-                    // intervalos crecientes es el más desfavorable.
-                    worst.insert(m.code.clone(), m);
+            Ok((y, c)) => {
+                if seen % every == 0 && several.is_none() {
+                    several = several_ph(&solver.other_ph());
                 }
+                seen += 1;
                 for k in c {
                     if !constants
                         .iter()
@@ -341,7 +376,27 @@ fn run(s: &System, d: &Diagram, cancel: Cancel) -> Result<Checked<Curves>, Msg> 
             )
         }));
     }
-    let mut warnings: Vec<Msg> = worst.into_values().collect();
+    let mut warnings = watch.messages(&p);
+    warnings.extend(several);
+    if let (Quantity::Fraction, Some(j)) = (d.quantity, target) {
+        if !d.target.is_empty() && component_of(&p, &d.target).is_none() {
+            let b = base();
+            let (want, shown) = (b.display(&d.target), b.display(&p.components[j].name));
+            warnings.push(Msg::new(
+                "target",
+                format!("{want} no es un componente de esta disolución: se muestra el reparto de {shown}."),
+                format!("{want} is not a component of this solution: the distribution of {shown} is shown."),
+            ));
+        }
+    }
+    if let Some(j) = free.filter(|j| p.balance && p.components[*j].charge != 0.0) {
+        let n = base().display(&p.components[j].name);
+        warnings.push(Msg::new(
+            "free_charge",
+            format!("Al imponer {n}, su carga se compensa con H⁺ u OH⁻ y el pH cambia a lo largo del eje. Fija el pH para ver solo el efecto de {n}."),
+            format!("With {n} imposed, its charge is balanced by H⁺ or OH⁻ and the pH changes along the axis. Fix the pH to see only the effect of {n}."),
+        ));
+    }
     if gaps > 0 {
         warnings.push(Msg::new(
             "gaps",

@@ -79,8 +79,8 @@ topics! {
         "pH para ácidos y bases, potencial para redox, pX = −log de la concentración libre para complejos y precipitados.\n\nLos intervalos de los indicadores son orientativos: dependen de las condiciones y de quien mira.",
         "pH for acids and bases, potential for redox, pX = −log of the free concentration for complexes and precipitates.\n\nIndicator ranges are a guide only: they depend on the conditions and on the observer.";
     Gran: "Gráfica inferior" / "Lower plot",
-        "La derivada tiene su máximo en el punto de equivalencia. La función de Gran se vuelve recta cerca de él, y el corte con cero da el volumen aunque el salto sea pequeño.",
-        "The derivative peaks at the equivalence point. The Gran function becomes straight near it, and its zero gives the volume even if the jump is small.";
+        "La derivada tiene su máximo en el punto de equivalencia, o muy cerca si el salto es simétrico. La función de Gran se vuelve recta poco antes o poco después, y su corte con cero da el volumen. Solo se da ese volumen si es recta de verdad.",
+        "The derivative peaks at the equivalence point, or very close to it if the jump is even. The Gran function becomes straight just before or after it, and its zero gives the volume. That volume is only given if it is truly straight.";
     FitTitration: "Datos de una valoración" / "Titration data",
         "Importa un CSV o pega dos columnas: volumen añadido en mL y lectura. La curva se calcula con la muestra y el valorante que has escrito, y los parámetros marcados se ajustan por mínimos cuadrados.",
         "Import a CSV or paste two columns: added volume in mL and reading. The curve is computed with the sample and titrant you wrote, and the ticked parameters are fitted by least squares.";

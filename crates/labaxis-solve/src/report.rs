@@ -119,8 +119,10 @@ pub fn solve(s: &System) -> Checked<Equilibrium> {
 
 fn run(s: &System) -> Result<Checked<Equilibrium>, Msg> {
     let p = Problem::build(s)?;
-    let r = Solver::new(&p).solve()?;
-    let (warnings, notes) = messages(s, &p, &r);
+    let mut solver = Solver::new(&p);
+    let r = solver.solve()?;
+    let (mut warnings, notes) = messages(s, &p, &r);
+    warnings.extend(several_ph(&solver.other_ph()));
     Ok(Checked::new(equilibrium(&p, &r), warnings, notes))
 }
 
@@ -243,17 +245,10 @@ fn names(v: &[String]) -> String {
 /// Avisos y aclaraciones de un estado.
 pub fn messages(s: &System, p: &Problem, r: &State) -> (Vec<Msg>, Vec<Msg>) {
     let b = base();
-    let mut w = range_messages(p, r);
+    let mut watch = Watch::new(p);
+    watch.see(p, r);
+    let mut w = watch.messages(p);
     let mut notes = Vec::new();
-    w.extend(oversaturated(p, &r.saturation));
-    if !p.loose.is_empty() {
-        let list = names(&p.loose);
-        w.push(Msg::new(
-            "new_component",
-            format!("{list} no está en la base y no tiene concentración: tus reacciones con ese componente no actúan. Añádelo a las sustancias o revisa cómo está escrito."),
-            format!("{list} is not in the database and has no concentration: your reactions with that component have no effect. Add it to the substances or check its spelling."),
-        ));
-    }
     if matches!(s.ph, Ph::Fixed(_)) {
         let total: f64 = p
             .species
@@ -271,24 +266,24 @@ pub fn messages(s: &System, p: &Problem, r: &State) -> (Vec<Msg>, Vec<Msg>) {
             ));
         }
     }
-    if s.pe == Pe::Off {
-        let mut several: Vec<String> = Vec::new();
-        for c in &p.components {
-            if let Some(m) = b.master(&c.name) {
-                let states = b.masters.iter().filter(|x| x.element == m.element).count();
-                if states > 1 && m.element != "H" && !several.contains(&m.element) {
-                    several.push(m.element.clone());
-                }
+    let mut several: Vec<String> = Vec::new();
+    for c in &p.components {
+        if let Some(m) = b.master(&c.name) {
+            let states = b.masters.iter().filter(|x| x.element == m.element).count();
+            let coupled = s.pe != Pe::Off && s.coupled.contains(&m.element);
+            if states > 1 && !coupled && m.element != "H" && !several.contains(&m.element) {
+                several.push(m.element.clone());
             }
         }
-        if !several.is_empty() {
-            notes.push(Msg::new(
+    }
+    if !several.is_empty() {
+        notes.push(Msg::new(
                 "decoupled",
                 format!("Los estados de oxidación de {} se tratan por separado: no se supone equilibrio redox entre ellos.", names(&several)),
                 format!("The oxidation states of {} are kept separate: no redox equilibrium between them is assumed.", names(&several)),
             ));
-        }
-    } else {
+    }
+    if s.pe != Pe::Off {
         let slow: Vec<String> = ["N", "S", "Se", "O", "H"]
             .iter()
             .filter(|e| s.coupled.iter().any(|c| c == *e))
@@ -334,7 +329,7 @@ pub fn messages(s: &System, p: &Problem, r: &State) -> (Vec<Msg>, Vec<Msg>) {
 }
 
 /// Aviso de las fases sobresaturadas que no se dejan precipitar.
-pub fn oversaturated(p: &Problem, saturation: &[f64]) -> Option<Msg> {
+fn oversaturated(p: &Problem, saturation: &[f64]) -> Option<Msg> {
     let mut over: Vec<(f64, String)> = p
         .phases
         .iter()
@@ -357,50 +352,189 @@ pub fn oversaturated(p: &Problem, saturation: &[f64]) -> Option<Msg> {
     ))
 }
 
-/// Avisos comunes a puntos, diagramas y valoraciones.
-pub fn range_messages(p: &Problem, r: &State) -> Vec<Msg> {
-    let mut w = Vec::new();
-    if let Some(l) = p.activity.limit() {
-        if r.ionic > l {
-            let i = num::sig(r.ionic, 3);
-            w.push(Msg::new(
-                "ionic_range",
-                format!("La fuerza iónica llega a {i} mol/kg, fuera del intervalo recomendado para este modelo de actividad ({l} mol/kg)."),
-                format!("The ionic strength reaches {i} mol/kg, beyond the recommended range of this activity model ({l} mol/kg)."),
-            ));
+/// Lo más desfavorable de todos los estados de un cálculo: un punto, un diagrama
+/// o una valoración avisan de lo mismo y con el peor valor.
+pub struct Watch {
+    /// Masa molar de cada especie, o cero si no se conoce.
+    weights: Vec<f64>,
+    ionic: f64,
+    /// Fuerza iónica que resulta de las concentraciones.
+    real: f64,
+    mass: f64,
+    saturation: Vec<f64>,
+    missing: Vec<String>,
+}
+
+impl Watch {
+    pub fn new(p: &Problem) -> Watch {
+        let weight = |n: &str| {
+            let f = base().composition(n)?;
+            f.mass(&labaxis_data::weight).ok()
+        };
+        Watch {
+            weights: (p.species.iter().map(|s| weight(&s.name).unwrap_or(0.0))).collect(),
+            ionic: 0.0,
+            real: 0.0,
+            mass: 0.0,
+            saturation: vec![f64::NEG_INFINITY; p.phases.len()],
+            missing: Vec::new(),
         }
     }
-    let missing = uncorrected(p, r);
-    if !missing.is_empty() {
-        w.push(Msg::new(
-            "no_enthalpy",
-            format!(
-                "Sin entalpía registrada para {}: se usa la constante de 25 °C.",
-                names(&missing)
-            ),
-            format!(
-                "No recorded enthalpy for {}: the 25 °C constant is used.",
-                names(&missing)
-            ),
-        ));
+
+    pub fn see(&mut self, p: &Problem, r: &State) {
+        self.ionic = self.ionic.max(r.ionic);
+        let ions = p.species.iter().zip(&r.c);
+        let real = ions.map(|(s, c)| 0.5 * s.charge * s.charge * c).sum();
+        self.real = self.real.max(real);
+        let mass = self.weights.iter().zip(&r.c).map(|(w, c)| w * c).sum();
+        self.mass = self.mass.max(mass);
+        for (a, b) in self.saturation.iter_mut().zip(&r.saturation) {
+            *a = a.max(*b);
+        }
+        if p.constants.iter().any(|c| c.uncorrected) {
+            for n in uncorrected(p, r) {
+                if !self.missing.contains(&n) {
+                    self.missing.push(n);
+                }
+            }
+        }
     }
-    let mass: f64 = p
-        .species
-        .iter()
-        .zip(&r.c)
-        .filter_map(|(s, c)| {
-            let f = base().composition(&s.name)?;
-            Some(c * f.mass(&labaxis_data::weight).ok()?)
-        })
-        .sum();
-    if mass > 50.0 {
-        w.push(Msg::new(
-            "density",
-            format!("Hay unos {} g de soluto por kg de agua: aquí la molalidad ya no equivale a la molaridad y haría falta la densidad para convertirlas.", num::sig(mass, 2)),
-            format!("There are about {} g of solute per kg of water: molality no longer equals molarity and the density is needed to convert them.", num::sig(mass, 2)),
-        ));
+
+    /// El oxígeno y el hidrógeno no cuentan como gases que se desprenden: un
+    /// diagrama de Pourbaix ya dibuja los límites del agua.
+    pub fn ignore_water(&mut self, p: &Problem) {
+        for (s, f) in self.saturation.iter_mut().zip(&p.phases) {
+            if f.name == "O2(g)" || f.name == "H2(g)" {
+                *s = f64::NEG_INFINITY;
+            }
+        }
     }
-    w
+
+    pub fn messages(&self, p: &Problem) -> Vec<Msg> {
+        let b = base();
+        let mut w = Vec::new();
+        if let Some(l) = p.activity.limit() {
+            if self.ionic > l {
+                let i = num::sig(self.ionic, 3);
+                w.push(Msg::new(
+                    "ionic_range",
+                    format!("La fuerza iónica llega a {i} mol/kg, fuera del intervalo recomendado para este modelo de actividad ({l} mol/kg)."),
+                    format!("The ionic strength reaches {i} mol/kg, beyond the recommended range of this activity model ({l} mol/kg)."),
+                ));
+            }
+        }
+        if let Some(i) = p.ionic.filter(|i| self.real > 1.1 * i + 1e-3) {
+            let (i, real) = (num::sig(i, 3), num::sig(self.real, 3));
+            w.push(Msg::new(
+                "imposed_ionic",
+                format!("Has fijado una fuerza iónica de {i} mol/kg, pero la de esta disolución llega a {real} mol/kg. Déjala calculada o corrige el valor."),
+                format!("You fixed an ionic strength of {i} mol/kg, but that of this solution reaches {real} mol/kg. Let it be calculated or correct the value."),
+            ));
+        }
+        if !self.missing.is_empty() {
+            let list = names(&self.missing);
+            w.push(Msg::new(
+                "no_enthalpy",
+                format!("Sin entalpía registrada para {list}: se usa la constante de 25 °C."),
+                format!("No recorded enthalpy for {list}: the 25 °C constant is used."),
+            ));
+        }
+        if self.mass > 50.0 {
+            let g = num::sig(self.mass, 2);
+            w.push(Msg::new(
+                "density",
+                format!("Hay unos {g} g de soluto por kg de agua: aquí la molalidad ya no equivale a la molaridad y haría falta la densidad para convertirlas."),
+                format!("There are about {g} g of solute per kg of water: molality no longer equals molarity and the density is needed to convert them."),
+            ));
+        }
+        w.extend(oversaturated(p, &self.saturation));
+        w.extend(escaping(p, &self.saturation));
+        if !p.loose.is_empty() {
+            let list = names(&p.loose);
+            w.push(Msg::new(
+                "new_component",
+                format!("{list} no está en la base y no tiene concentración: tus reacciones con ese componente no actúan. Añádelo a las sustancias o revisa cómo está escrito."),
+                format!("{list} is not in the database and has no concentration: your reactions with that component have no effect. Add it to the substances or check its spelling."),
+            ));
+        }
+        if !p.idle.is_empty() {
+            let list = names(&p.idle);
+            w.push(Msg::new(
+                "idle_couple",
+                format!("La reacción de {list} lleva electrones y no actúa sin equilibrio redox. Fija el pe o calcúlalo para que cuente."),
+                format!("The reaction of {list} involves electrons and has no effect without redox equilibrium. Fix pe or let it be calculated."),
+            ));
+        }
+        if p.balance {
+            w.extend(lone_ions(p.ions));
+            let imposed: Vec<String> = (p.components.iter().enumerate())
+                .filter(|(j, _)| *j != p.hydrogen && Some(*j) != p.electron)
+                .filter(|(j, c)| p.fixed[*j].is_some() && p.totals[*j] != 0.0 && c.charge != 0.0)
+                .map(|(_, c)| b.display(&c.name))
+                .collect();
+            if !imposed.is_empty() {
+                let list = names(&imposed);
+                w.push(Msg::new(
+                    "imposed_total",
+                    format!("La actividad de {list} está fijada, así que la cantidad que has escrito no cuenta y el pH compensa la diferencia de carga. Fija también el pH si no es lo que buscas."),
+                    format!("The activity of {list} is fixed, so the amount you wrote does not count and the pH makes up the charge difference. Fix the pH too if that is not what you want."),
+                ));
+            }
+        }
+        w
+    }
+}
+
+/// Aviso de que el pH calculado no es el único posible.
+pub fn several_ph(found: &[f64]) -> Option<Msg> {
+    if found.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = found.iter().map(|x| num::fixed(*x, 1)).collect();
+    let list = list.join(", ");
+    Some(Msg::new(
+        "several_ph",
+        format!("Con el pe fijado, la carga se anula a varios pH ({list}) y solo se muestra uno. Fija el pH, o calcula el pe en vez de fijarlo."),
+        format!("With pe fixed, the charge balances at several pH values ({list}) and only one is shown. Fix the pH, or let pe be calculated instead."),
+    ))
+}
+
+/// Aviso de iones escritos sin su contraión, con la carga neta que dejan.
+pub fn lone_ions(charge: f64) -> Option<Msg> {
+    if charge.abs() < 1e-9 {
+        return None;
+    }
+    let q = num::sig(charge.abs(), 3);
+    let (ion, es, en) = if charge > 0.0 {
+        ("Cl-", "una base", "a base")
+    } else {
+        ("Na+", "un ácido", "an acid")
+    };
+    let ion = base().display(ion);
+    Some(Msg::new(
+        "lone_ions",
+        format!("Hay iones sin contraión: su carga se compensa con H⁺ u OH⁻, como si se añadiera {es}. Escribe la sal completa o añade {q} mol/kg de {ion}."),
+        format!("There are ions without a counter-ion: their charge is balanced with H⁺ or OH⁻, as if {en} were added. Write the whole salt or add {q} mol/kg of {ion}."),
+    ))
+}
+
+/// Aviso de los gases disueltos que escaparían a la atmósfera.
+fn escaping(p: &Problem, saturation: &[f64]) -> Option<Msg> {
+    let open = |k: usize| p.gases.iter().any(|g| g.phase == k && g.closed.is_none());
+    let phases = p.phases.iter().zip(saturation).enumerate();
+    let list: Vec<String> = phases
+        .filter(|(k, (f, s))| f.gas && **s > 0.005 && !open(*k))
+        .map(|(_, (f, s))| format!("{} ({} bar)", f.name, num::sig(10f64.powf(*s), 2)))
+        .collect();
+    if list.is_empty() {
+        return None;
+    }
+    let list = names(&list);
+    Some(Msg::new(
+        "gas_pressure",
+        format!("La presión de equilibrio supera 1 bar en {list}: en un recipiente abierto se desprendería gas."),
+        format!("The equilibrium pressure exceeds 1 bar for {list}: in an open vessel gas would be released."),
+    ))
 }
 
 /// Especies importantes cuya constante no se ha podido llevar a la temperatura.
@@ -437,6 +571,12 @@ pub fn uncorrected(p: &Problem, r: &State) -> Vec<String> {
     }
     for g in &p.gases {
         add(&p.phases[g.phase].refs);
+    }
+    // Un sólido cerca de la saturación podría precipitar con su constante real.
+    for (f, si) in p.phases.iter().zip(&r.saturation) {
+        if !f.gas && *si > -1.0 {
+            add(&f.refs);
+        }
     }
     out
 }
@@ -506,7 +646,7 @@ mod tests {
         assert_eq!(codes(&r), ["oversaturated"]);
         let r = solve(&System::with(&[("NaCl", 1.0)]));
         assert!(codes(&r).contains(&"ionic_range") && codes(&r).contains(&"density"));
-        let mut s = System::with(&[("ZnCl2", 1e-3), ("Edta-4", 1e-3)]);
+        let mut s = System::with(&[("ZnCl2", 1e-3), ("Na2H2C10H12N2O8", 1e-3)]);
         s.celsius = 40.0;
         assert_eq!(solve(&s).status, Status::Verified);
         let r = solve(&System {
