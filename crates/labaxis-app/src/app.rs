@@ -126,6 +126,8 @@ pub struct App {
     pub quitting: bool,
     pub leaving: bool,
     pub live: bool,
+    /// Ya se ha comprobado que la ventana cabe en la pantalla.
+    placed: bool,
 }
 
 impl App {
@@ -182,6 +184,7 @@ impl App {
             quitting: false,
             leaving: false,
             live: start.live,
+            placed: !start.live,
         };
         app.apply_theme();
         ctx.set_zoom_factor(app.settings.scale);
@@ -640,6 +643,7 @@ impl App {
             dark: self.settings.dark,
             accent: self.settings.accent,
         };
+        self.placed = self.placed || self.place_window();
         self.shortcuts();
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             self.drop_file(f.path().to_owned());
@@ -732,6 +736,20 @@ impl App {
                 self.error(t.to_owned());
             }
         }
+    }
+
+    /// Maximiza la ventana si no cabe entera con su marco y la barra de tareas.
+    /// Devuelve `false` mientras el sistema no informe del tamaño de la pantalla.
+    fn place_window(&self) -> bool {
+        let (screen, inner) =
+            (self.ctx).input(|i| (i.viewport().monitor_size, i.viewport().inner_rect));
+        let (Some(screen), Some(inner)) = (screen, inner) else {
+            return false;
+        };
+        if inner.width() > screen.x || inner.height() + 80.0 > screen.y {
+            self.ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+        }
+        true
     }
 
     /// Un fotograma completo.
