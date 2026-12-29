@@ -423,7 +423,13 @@ pub fn build(
             // Pocas filas no se separan más de lo cómodo para leerlas.
             y[1] = y[1].max(y[0] + f64::from(h / 38.0));
         }
-        let (t, d) = ticks(y, f64::from(h / 42.0).clamp(2.5, 10.0));
+        let mut count = f64::from(h / 42.0).clamp(2.5, 10.0);
+        let (mut t, mut d) = ticks(y, count);
+        // Un solo rótulo no deja leer la escala.
+        while t.len() < 2 && count * 1.5 <= f64::from(h / 14.0) {
+            count *= 1.5;
+            (t, d) = ticks(y, count);
+        }
         let w = if p.rows.is_empty() {
             let w = t
                 .iter()

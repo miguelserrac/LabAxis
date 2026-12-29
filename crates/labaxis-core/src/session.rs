@@ -9,7 +9,10 @@ use labaxis_chem::Msg;
 use labaxis_solve::system::System;
 use std::{
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -86,6 +89,12 @@ const MAX_STEPS: usize = 300;
 /// Tiempo en el que dos cambios del mismo campo se unen.
 const MERGE: Duration = Duration::from_millis(1200);
 
+/// Versión que no se repite, tampoco entre proyectos distintos.
+fn next() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 /// Documento abierto con su historial.
 #[derive(Clone, Debug, Default)]
 pub struct Session {
@@ -103,6 +112,7 @@ impl Session {
         Session {
             saved: doc.clone(),
             doc,
+            revision: next(),
             ..Default::default()
         }
     }
@@ -169,7 +179,7 @@ impl Session {
             return false;
         }
         self.doc = Arc::new(d);
-        self.revision += 1;
+        self.revision = next();
         if view {
             return true;
         }
@@ -214,7 +224,7 @@ impl Session {
         let mut d = (*self.doc).clone();
         let inverse = s.inverse.apply(&mut d);
         self.doc = Arc::new(d);
-        self.revision += 1;
+        self.revision = next();
         let back = Step {
             label: s.label.clone(),
             inverse,

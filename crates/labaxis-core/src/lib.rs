@@ -16,5 +16,5 @@ pub mod table;
 
 pub use document::{Document, Module};
 pub use jobs::{Job, Outcome};
-pub use labaxis_chem::{Lang, Msg};
+pub use labaxis_chem::{pretty, Lang, Msg};
 pub use session::{Command, Session};

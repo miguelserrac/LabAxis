@@ -410,7 +410,13 @@ fn run_titration(
                         scale,
                         ..wide.clone()
                     },
-                    "Δ".to_owned(),
+                    // «Δ» solo no dice de qué es el desajuste.
+                    match t.signal {
+                        titration::Signal::Ph => "ΔpH",
+                        titration::Signal::Potential => "ΔE",
+                        titration::Signal::Free(_) => "ΔpX",
+                    }
+                    .to_owned(),
                     signal_unit,
                 )
             }

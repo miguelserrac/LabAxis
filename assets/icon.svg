@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>LabAxis</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4A2A78"/>
+      <stop offset="1" stop-color="#1E1036"/>
+    </linearGradient>
+    <clipPath id="body">
+      <path d="M106 50V100L54 186C46 199 54 212 69 212H187C202 212 210 199 202 186L150 100V50Z"/>
+    </clipPath>
+  </defs>
+  <rect width="256" height="256" rx="54" fill="url(#bg)"/>
+  <path d="M40 150H216V220H40Z" fill="#F1ECF8" opacity=".16" clip-path="url(#body)"/>
+  <path d="M76 190C108 187 118 183 125 160S140 131 154 129" fill="none" stroke="#C9A8F5" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#body)"/>
+  <path d="M106 50V100L54 186C46 199 54 212 69 212H187C202 212 210 199 202 186L150 100V50" fill="none" stroke="#F1ECF8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M92 46H164" fill="none" stroke="#F1ECF8" stroke-width="12" stroke-linecap="round"/>
+</svg>

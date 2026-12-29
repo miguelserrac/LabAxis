@@ -7,7 +7,7 @@ use crate::{
     plot, project,
 };
 use labaxis_chem::{num, pretty, Lang};
-use labaxis_data::{base, Kind, Review};
+use labaxis_data::{base, cite, Kind, Review};
 use labaxis_solve::{
     build::Constant,
     diagram::{Quantity, SeriesKind, Variable},
@@ -219,6 +219,11 @@ pub fn constants(list: &[Constant], l: Lang) -> Table {
             Kind::Couple => l.t("par redox", "redox couple"),
             Kind::Aqueous => l.t("disuelta", "aqueous"),
         };
+        let database = match c.database.as_str() {
+            "usuario" => l.t("propia", "user"),
+            "ajuste" => l.t("ajuste", "fit"),
+            d => d,
+        };
         let or = |x: Option<f64>| x.map_or_else(|| unrecorded(l).into(), Cell::from);
         t.rows.push(vec![
             c.name.as_str().into(),
@@ -233,19 +238,19 @@ pub fn constants(list: &[Constant], l: Lang) -> Table {
             or(c.delta_h),
             or(c.celsius),
             or(c.ionic),
-            or_unrecorded(&c.source, l),
+            or_unrecorded(&cite(&c.source, l), l),
             if c.delta_h.is_some() {
-                or_unrecorded(&c.source_h, l)
+                or_unrecorded(&cite(&c.source_h, l), l)
             } else {
                 unrecorded(l).into()
             },
             or_unrecorded(&c.id, l),
-            c.database.as_str().into(),
+            database.into(),
             review_name(c.review, l).into(),
             if c.correction.is_empty() {
                 Cell::Empty
             } else {
-                c.correction.as_str().into()
+                cite(&c.correction, l).into()
             },
         ]);
     }
@@ -802,16 +807,18 @@ pub fn json(d: &Document, m: Module, r: &Results, l: Lang) -> String {
     serde_json::to_string_pretty(&v).unwrap_or_default()
 }
 
-/// Nombre visible de una celda de especies.
-pub fn pretty_cell(column: usize, c: &Cell) -> String {
+/// Celda para leerla: fórmulas con subíndices y coeficientes sin ceros de más.
+pub fn pretty_cell(column: usize, name: &str, c: &Cell) -> String {
+    let formula = ["fórmula", "formula"].contains(&name);
     match c {
-        Cell::Text(s) if column == 0 => {
+        Cell::Text(s) if (column == 0 || formula) && !s.contains(char::is_whitespace) => {
             if base().species(s).is_some() || base().master(s).is_some() {
                 base().display(s)
             } else {
-                pretty(s)
+                pretty(&s.replace('^', ""))
             }
         }
+        Cell::Num(x) if ["coeficiente", "coefficient"].contains(&name) => num::exact(*x),
         c => c.text(),
     }
 }

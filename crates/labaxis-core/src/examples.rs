@@ -71,7 +71,7 @@ fn acid_base(d: &mut Document) {
     d.system = System::with(&[("CH3COOH", 0.1)]);
     d.titration.setup = Titration {
         titrant: inputs(&[("NaOH", 0.1)]),
-        indicator: Some("Fenolftaleína (1.er viraje)".into()),
+        indicator: Some("Phenolphthalein (first transition)".into()),
         ..Default::default()
     };
 }
@@ -303,7 +303,7 @@ pub fn all() -> &'static [Example] {
             es: "Ácido acético con hidróxido de sodio",
             en: "Acetic acid with sodium hydroxide",
             about: [
-                "25 mL de ácido acético 0,1 mol/L con NaOH 0,1 mol/L. Arrastra sobre la curva para leer valores y prueba otro indicador.",
+                "25 mL de ácido acético 0,1 mol/L con NaOH 0,1 mol/L. Pasa el cursor por la curva para leer valores y prueba otro indicador.",
                 "25 mL of 0.1 mol/L acetic acid with 0.1 mol/L NaOH. Move over the curve to read values and try another indicator.",
             ],
             make: acid_base,
@@ -322,7 +322,7 @@ pub fn all() -> &'static [Example] {
                 d.titration.setup = Titration {
                     titrant: inputs(&[("HCl", 0.1)]),
                     end: 70.0,
-                    indicator: Some("Naranja de metilo".into()),
+                    indicator: Some("Methyl orange".into()),
                     ..Default::default()
                 };
             },

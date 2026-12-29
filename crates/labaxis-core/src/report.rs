@@ -262,7 +262,11 @@ fn html_table(o: &mut String, t: &Table, l: Lang) {
             } else {
                 ""
             };
-            let _ = write!(o, "<td{class}>{}</td>", escape(&table::pretty_cell(j, c)));
+            let _ = write!(
+                o,
+                "<td{class}>{}</td>",
+                escape(&table::pretty_cell(j, &t.columns[j], c))
+            );
         }
         o.push_str("</tr>");
     }
@@ -384,21 +388,6 @@ pub fn html(
             )
         );
         html_table(&mut o, &constants(&used, l), l);
-        let mut codes: Vec<&str> = used
-            .iter()
-            .flat_map(|c| [c.source.as_str(), c.source_h.as_str()])
-            .filter(|s| !s.is_empty())
-            .collect();
-        codes.sort_unstable();
-        codes.dedup();
-        o.push_str("<ul class=\"w\">");
-        for c in codes {
-            let s = base().source(c);
-            if s != c {
-                let _ = write!(o, "<li><b>{}</b>: {}</li>", escape(c), escape(&s));
-            }
-        }
-        o.push_str("</ul>");
     }
     o.push_str("</body></html>\n");
     o

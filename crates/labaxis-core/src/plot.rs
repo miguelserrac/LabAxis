@@ -5,7 +5,7 @@ use crate::{
     jobs::{Outcome, Results, Slot},
 };
 use labaxis_chem::{num, pretty, Lang, Msg};
-use labaxis_data::{base, indicators};
+use labaxis_data::{base, indicator};
 use labaxis_solve::{
     diagram::{Quantity, SeriesKind, Variable},
     fitting::Fitted,
@@ -603,8 +603,7 @@ fn titration(d: &Document, r: &Results, l: Lang) -> Option<Vec<Plot>> {
         None => {}
     }
     let mut marks: Vec<Mark> = Vec::new();
-    let wanted = t.setup.indicator.as_deref();
-    if let Some(i) = indicators().iter().find(|i| Some(i.es) == wanted) {
+    if let Some(i) = t.setup.indicator.as_deref().and_then(indicator) {
         let same = match t.setup.signal {
             Signal::Ph => !i.redox,
             Signal::Potential => i.redox,

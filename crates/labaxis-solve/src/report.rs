@@ -246,6 +246,14 @@ pub fn messages(s: &System, p: &Problem, r: &State) -> (Vec<Msg>, Vec<Msg>) {
     let mut w = range_messages(p, r);
     let mut notes = Vec::new();
     w.extend(oversaturated(p, &r.saturation));
+    if !p.loose.is_empty() {
+        let list = names(&p.loose);
+        w.push(Msg::new(
+            "new_component",
+            format!("{list} no está en la base y no tiene concentración: tus reacciones con ese componente no actúan. Añádelo a las sustancias o revisa cómo está escrito."),
+            format!("{list} is not in the database and has no concentration: your reactions with that component have no effect. Add it to the substances or check its spelling."),
+        ));
+    }
     if matches!(s.ph, Ph::Fixed(_)) {
         let total: f64 = p
             .species
@@ -439,6 +447,37 @@ mod tests {
 
     fn codes(c: &Checked<Equilibrium>) -> Vec<&str> {
         c.warnings.iter().map(|m| m.code.as_str()).collect()
+    }
+
+    /// `CH3COOH` y `CH3COO-` son H(Acetate) y Acetate-: la constante propia
+    /// sustituye a la de la base en vez de sumarse a ella o no hacer nada.
+    #[test]
+    fn custom_reactions_accept_ordinary_formulas() {
+        let own = |name: &str, reaction: &str, log_k: f64| crate::system::Custom {
+            name: name.into(),
+            reaction: reaction.into(),
+            log_k,
+            source: "prueba".into(),
+            ..Default::default()
+        };
+        let mut s = System::with(&[("CH3COOH", 0.1)]);
+        s.activity = Activity::Ideal;
+        s.custom = vec![own("CH3COOH", "CH3COO- + H+ = CH3COOH", 3.0)];
+        let r = solve(&s);
+        assert_eq!(r.status, Status::Verified, "{:?}", r.warnings);
+        // Con log K = 3: x² = 10⁻³·(0,1 − x).
+        let x = (-1e-3 + (1e-6_f64 + 4e-4).sqrt()) / 2.0;
+        assert!((r.value.unwrap().ph + x.log10()).abs() < 1e-4);
+
+        // Un componente de verdad nuevo avisa hasta que tiene concentración.
+        s.custom = vec![own("CuLig+", "Cu+2 + Lig- = CuLig+", 6.0)];
+        assert_eq!(codes(&solve(&s)), ["new_component"]);
+        s.inputs.push(crate::system::Input {
+            name: "Lig-".into(),
+            total: 1e-3,
+        });
+        s.ph = Ph::Fixed(5.0);
+        assert!(!codes(&solve(&s)).contains(&"new_component"));
     }
 
     #[test]

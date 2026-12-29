@@ -131,6 +131,8 @@ pub struct Problem {
     pub celsius: f64,
     /// Fases de la base que no se pueden evaluar porque el pe no está definido.
     pub undefined: Vec<String>,
+    /// Componentes nuevos de las reacciones propias sin concentración.
+    pub loose: Vec<String>,
     /// Cómo se reparte cada entrada en componentes.
     pub parts: Vec<Vec<(usize, f64)>>,
 }
@@ -217,6 +219,36 @@ pub fn combine(eq: &Equation) -> Option<(f64, Option<f64>, Vec<Constant>)> {
     Some((sum.log_k, dh, used))
 }
 
+/// Ficha de una constante de la base, llevada a una temperatura.
+pub fn record(r: &Reaction, celsius: f64) -> Constant {
+    let b = base();
+    Constant {
+        name: r.name.clone(),
+        kind: r.kind,
+        reaction: r.text.clone(),
+        log_k: r.log_k,
+        log_k_t: constant_at(r, celsius),
+        delta_h: r.delta_h,
+        id: r.id.clone(),
+        source: b.source(&r.source_k),
+        source_h: if r.source_h.is_empty() {
+            String::new()
+        } else {
+            b.source(&r.source_h)
+        },
+        ionic: r.ionic,
+        celsius: r.celsius,
+        database: labaxis_data::BASE_NAME.into(),
+        review: if r.correction.is_empty() {
+            Review::Unreviewed
+        } else {
+            Review::Corrected
+        },
+        correction: r.correction.clone(),
+        uncorrected: celsius != 25.0 && r.delta_h.is_none() && r.analytic.is_none(),
+    }
+}
+
 /// log10 K de una reacción de la base a la temperatura dada.
 pub fn constant_at(r: &Reaction, celsius: f64) -> f64 {
     at_temperature(r.log_k, r.delta_h, r.analytic, celsius)
@@ -239,32 +271,7 @@ impl Builder<'_> {
         if let Some(i) = self.used.get(&key) {
             return *i;
         }
-        let log_k_t = at_temperature(r.log_k, r.delta_h, r.analytic, self.s.celsius);
-        self.constants.push(Constant {
-            name: r.name.clone(),
-            kind: r.kind,
-            reaction: r.text.clone(),
-            log_k: r.log_k,
-            log_k_t,
-            delta_h: r.delta_h,
-            id: r.id.clone(),
-            source: self.b.source(&r.source_k),
-            source_h: if r.source_h.is_empty() {
-                String::new()
-            } else {
-                self.b.source(&r.source_h)
-            },
-            ionic: r.ionic,
-            celsius: r.celsius,
-            database: labaxis_data::BASE_NAME.into(),
-            review: if r.correction.is_empty() {
-                Review::Unreviewed
-            } else {
-                Review::Corrected
-            },
-            correction: r.correction.clone(),
-            uncorrected: self.s.celsius != 25.0 && r.delta_h.is_none() && r.analytic.is_none(),
-        });
+        self.constants.push(record(r, self.s.celsius));
         let i = self.constants.len() - 1;
         self.used.insert(key, i);
         self.shift(i);
@@ -303,6 +310,15 @@ impl Builder<'_> {
         s == "H2O" || self.b.master(s).is_some() || self.masters.iter().any(|m| m == s)
     }
 
+    /// Nombre de la base para una especie escrita de otra forma.
+    fn called<'n>(&self, n: &'n str) -> &'n str {
+        if self.is_master(n) || self.b.species(n).is_some() || self.custom.iter().any(|c| c.0 == n)
+        {
+            return n;
+        }
+        self.b.alias(n).unwrap_or(n)
+    }
+
     /// Especie cualquiera en función de las maestras.
     fn formation(&mut self, s: &str) -> Option<Expr> {
         if self.is_master(s) {
@@ -317,7 +333,13 @@ impl Builder<'_> {
 
     fn read_custom(&mut self) -> Result<(), Msg> {
         for c in &self.s.custom {
-            let name = c.name.trim();
+            let written = c.name.trim();
+            // Con el nombre de la base sustituye a la suya en vez de duplicarla.
+            let name = if c.solid {
+                written
+            } else {
+                self.called(written)
+            };
             let here = |es: &str, en: &str| {
                 err(
                     "custom",
@@ -335,8 +357,8 @@ impl Builder<'_> {
                 return Err(here("falta log K.", "log K is missing."));
             }
             let eq = Equation::parse(&c.reaction).map_err(|m| here(&m.es, &m.en))?;
-            let on_right = eq.right.iter().find(|t| t.name == name);
-            let on_left = eq.left.iter().find(|t| t.name == name);
+            let on_right = eq.right.iter().find(|t| t.name == written);
+            let on_left = eq.left.iter().find(|t| t.name == written);
             let (own, formation) = match (on_right, on_left) {
                 (Some(t), None) => (t, true),
                 (None, Some(t)) => (t, false),
@@ -359,14 +381,14 @@ impl Builder<'_> {
             let mut e = Expr::default();
             for (side, k) in [(&eq.right, 1.0), (&eq.left, -1.0)] {
                 for t in side.iter() {
-                    if t.name == name {
+                    if t.name == written {
                         if !c.solid {
                             z += f64::from(charge(name)) * k;
                         }
                         continue;
                     }
                     z += f64::from(charge(&t.name)) * t.coeff * k;
-                    let part = match self.formation(&t.name) {
+                    let part = match self.formation(self.called(&t.name)) {
                         Some(p) => p,
                         None => {
                             self.masters.push(t.name.clone());
@@ -452,7 +474,7 @@ impl Builder<'_> {
                 .map(|(s, k)| ((*s).to_owned(), *k))
                 .collect());
         }
-        if let Some(e) = self.formation(n) {
+        if let Some(e) = self.formation(self.called(n)) {
             return Ok(e
                 .nu
                 .into_iter()
@@ -707,6 +729,9 @@ impl Problem {
         }
         let h = 0;
         let electron = at.get("e-").copied();
+        let mut loose = b.masters.clone();
+        loose.retain(|m| !names.contains(m));
+        loose.dedup();
         let mut fixed = vec![None; names.len()];
         if let Ph::Fixed(p) = s.ph {
             if !(-3.0..=17.0).contains(&p) {
@@ -739,7 +764,10 @@ impl Problem {
         }
         // Especies que se pueden formar con esos componentes.
         let mut species = Vec::new();
-        let excluded = |n: &str| s.excluded.iter().any(|x| x == n);
+        let excluded = |n: &str| {
+            let mut list = s.excluded.iter();
+            list.any(|x| x == n || b.b.alias(x) == Some(n))
+        };
         let resolve = |x: &Expr| -> Option<(Vec<(usize, f64)>, f64)> {
             let mut nu = Vec::new();
             let mut water = 0.0;
@@ -969,6 +997,7 @@ impl Problem {
             ionic: s.ionic,
             celsius: s.celsius,
             undefined,
+            loose,
             parts: index_parts,
         })
     }

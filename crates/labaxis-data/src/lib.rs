@@ -192,6 +192,23 @@ impl Base {
         self.index.get(name).map(|i| &self.reactions[*i])
     }
 
+    /// Nombre con que la base llama a una especie escrita de otra forma:
+    /// `CH3COO-` es `Acetate-` y `Fe3+`, `Fe+3`.
+    pub fn alias(&self, name: &str) -> Option<&'static str> {
+        static SHOWN: OnceLock<HashMap<String, String>> = OnceLock::new();
+        let map = SHOWN.get_or_init(|| {
+            let b = base();
+            let masters = b.masters.iter().map(|m| &m.species);
+            let rest = b.reactions.iter().filter(|r| r.kind == Kind::Aqueous);
+            let mut m = HashMap::new();
+            for n in masters.chain(rest.map(|r| &r.name)) {
+                m.entry(b.display(n)).or_insert_with(|| n.clone());
+            }
+            m
+        });
+        map.get(&pretty(name.trim())).map(String::as_str)
+    }
+
     /// Sólido o gas.
     pub fn phase(&self, name: &str) -> Option<&Reaction> {
         self.index
@@ -403,6 +420,60 @@ pub fn indicators() -> &'static [Indicator] {
             })
             .collect()
     })
+}
+
+/// Palabras de enlace de las citas y motivos, que la base guarda en español.
+const PHRASES: &[(&str, &str)] = &[
+    (
+        "El manual de MINTEQA2 v4 usa este código pero no da su referencia completa",
+        "The manual of MINTEQA2 v4 uses this code but does not give its full reference",
+    ),
+    (
+        "el paréntesis es la referencia del artículo dentro de esa base",
+        "the text in brackets is the reference of the paper within that database",
+    ),
+    (
+        "materia orgánica disuelta: la base le asigna carga nula y no tiene composición",
+        "dissolved organic matter: the database gives it no charge and no composition",
+    ),
+    (
+        "definición repetida: vale la última",
+        "repeated definition: the last one is used",
+    ),
+    ("reacción sin ajustar:", "unbalanced reaction:"),
+    (" carga ", " charge "),
+    ("Base de MINTEQA2", "Database of MINTEQA2"),
+    ("base MINTEQ v4", DATABASE),
+    ("Nueva York", "New York"),
+    ("versión", "version"),
+    (", en Chemical", ", in Chemical"),
+    (" para ", " for "),
+    (" y ", " and "),
+    (
+        "Ajuste a los datos experimentales",
+        "Fit to the experimental data",
+    ),
+    ("log K tabulado", "tabulated log K"),
+];
+
+/// Lo que consta en las entradas sin código de fuente.
+const DATABASE: &str = "MINTEQ v4 database (no source recorded for this entry)";
+
+/// Cita, motivo o corrección en el idioma pedido.
+pub fn cite(s: &str, l: Lang) -> String {
+    match l {
+        Lang::Es => s.to_owned(),
+        Lang::En => PHRASES
+            .iter()
+            .fold(s.to_owned(), |t, (a, b)| t.replace(a, b)),
+    }
+}
+
+/// Indicador por su nombre en español o en inglés.
+pub fn indicator(name: &str) -> Option<&'static Indicator> {
+    let n = fold(name);
+    let mut all = indicators().iter();
+    all.find(|i| fold(i.es) == n || fold(i.en) == n)
 }
 
 pub fn reagents() -> &'static [Reagent] {
