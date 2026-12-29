@@ -16,10 +16,12 @@ categories = ["science", "visualization", "mathematics"]
 labaxis-chem = { path = "crates/labaxis-chem" }
 labaxis-data = { path = "crates/labaxis-data" }
 labaxis-numeric = { path = "crates/labaxis-numeric" }
-
+labaxis-solve = { path = "crates/labaxis-solve" }
 
 sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tempfile = "3"
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"
@@ -43,6 +45,8 @@ opt-level = 2
 debug = false
 
 [profile.dev.package.labaxis-numeric]
+opt-level = 2
+[profile.dev.package.labaxis-solve]
 opt-level = 2
 
 [profile.test]

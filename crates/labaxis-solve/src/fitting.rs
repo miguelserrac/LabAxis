@@ -34,6 +34,8 @@ pub struct Fitted {
     pub x: Vec<f64>,
     pub observed: Vec<f64>,
     pub calculated: Vec<f64>,
+    /// Curva del modelo ajustado con más puntos que los medidos.
+    pub smooth: [Vec<f64>; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -417,7 +419,7 @@ fn run_titration(
                     scale: 0.01 * t.end,
                     ..wide.clone()
                 },
-                "V(blanco)".to_owned(),
+                "Vb".to_owned(),
                 "mL",
             ),
             TitrationParam::VolumeZero => (
@@ -463,11 +465,12 @@ fn run_titration(
         }
         a
     };
-    let model = |x: &[f64]| -> Option<Vec<f64>> {
+    let model = |x: &[f64], volumes: &[f64]| -> Option<Vec<f64>> {
         let a = apply(x);
         let p = titration::problem(&a.s, &a.t).ok()?;
         let mut r = Runner::new(&p, &a.s, &a.t).ok()?;
-        d.v.iter()
+        volumes
+            .iter()
             .map(|v| {
                 let st = r.state_with(v + a.zero, a.blank).ok()?;
                 Some(r.read(&st) + a.offset).filter(|y| y.is_finite())
@@ -478,7 +481,13 @@ fn run_titration(
         if cancel() {
             return None;
         }
-        Some(model(x)?.iter().zip(&d.y).map(|(c, o)| o - c).collect())
+        Some(
+            model(x, &d.v)?
+                .iter()
+                .zip(&d.y)
+                .map(|(c, o)| o - c)
+                .collect(),
+        )
     };
     let f = fit(&search, &mut residuals, &|| cancel()).map_err(|e| {
         if cancel() {
@@ -488,13 +497,31 @@ fn run_titration(
         }
     })?;
     let calculated = d.y.iter().zip(&f.residuals).map(|(o, r)| o - r).collect();
+    // Tramo medido con más detalle; si un punto no converge, solo los medidos.
+    let grid = refine(&d.v, 400);
+    let smooth = model(&f.values, &grid).map_or_else(Default::default, |y| [grid, y]);
     let series = vec![Fitted {
         name: titration::signal_name(&t.signal),
         x: d.v.clone(),
         observed: d.y.clone(),
         calculated,
+        smooth,
     }];
     Ok(report(f, names, &starts, series))
+}
+
+/// Reparte unos `n` puntos en el intervalo de `x` sin perder los que tiene.
+fn refine(x: &[f64], n: usize) -> Vec<f64> {
+    let mut v: Vec<f64> = x.to_vec();
+    let (a, b) = x
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+            (a.min(*x), b.max(*x))
+        });
+    v.extend((0..=n).map(|i| a + (b - a) * i as f64 / n as f64));
+    v.sort_by(f64::total_cmp);
+    v.dedup();
+    v
 }
 
 /// Electrones de la reacción que define una especie redox en la base.
@@ -716,7 +743,7 @@ fn run_kinetics(
             o
         })
         .collect();
-    let calculate = |x: &[f64]| -> Option<Vec<Vec<f64>>> {
+    let calculate = |x: &[f64], grid: Option<&[Vec<f64>]>| -> Option<Vec<Vec<f64>>> {
         let mut q = k.clone();
         for (p, v) in params.iter().zip(x) {
             match p {
@@ -745,7 +772,7 @@ fn run_kinetics(
             }
         }
         let mut out = Vec::new();
-        for (e, o) in data.iter().zip(&orders) {
+        for (n, (e, o)) in data.iter().zip(&orders).enumerate() {
             let mut w = q.clone();
             w.celsius = e.celsius.unwrap_or(k.celsius);
             for i in &e.initial {
@@ -754,15 +781,19 @@ fn run_kinetics(
             }
             let m = kinetics::model(&w).ok()?;
             let y0 = kinetics::initial(&w, &m.m).ok()?;
-            let times: Vec<f64> = o.iter().map(|i| e.t[*i]).collect();
+            let times: Vec<f64> = match grid {
+                Some(g) => g[n].clone(),
+                None => o.iter().map(|i| e.t[*i]).collect(),
+            };
             let r = kinetics::integrate(&m, &y0, &times, 1e-9, cancel).ok()?;
             for s in &e.series {
                 let j = m.m.species.iter().position(|x| *x == s.species)?;
-                let mut c = vec![0.0; e.t.len()];
-                for (row, i) in o.iter().enumerate() {
+                let mut c = vec![0.0; times.len()];
+                for row in 0..times.len() {
+                    let i = if grid.is_some() { row } else { o[row] };
                     // Tras agotarse un reactivo se mantiene el último valor.
                     let r = r.rows.get(row).or(r.rows.last())?;
-                    c[*i] = r[j];
+                    c[i] = r[j];
                 }
                 out.push(c);
             }
@@ -774,7 +805,7 @@ fn run_kinetics(
         if cancel() {
             return None;
         }
-        let c = calculate(x)?;
+        let c = calculate(x, None)?;
         let mut r = Vec::with_capacity(points);
         for (c, o) in c.iter().zip(&observed) {
             r.extend(c.iter().zip(&o.y).filter_map(|(c, o)| o.map(|o| o - c)));
@@ -788,10 +819,12 @@ fn run_kinetics(
             failure(e)
         }
     })?;
-    let c = calculate(&f.values).ok_or_else(|| failure(Failure::Start))?;
+    let c = calculate(&f.values, None).ok_or_else(|| failure(Failure::Start))?;
+    let grids: Vec<Vec<f64>> = data.iter().map(|e| refine(&e.t, 200)).collect();
+    let mut dense = calculate(&f.values, Some(&grids)).unwrap_or_default();
     let mut series = Vec::new();
     let mut at = 0;
-    for e in data {
+    for (e, grid) in data.iter().zip(&grids) {
         for s in &e.series {
             let keep: Vec<usize> = (0..e.t.len()).filter(|i| s.y[*i].is_some()).collect();
             let name = if data.len() > 1 {
@@ -804,6 +837,9 @@ fn run_kinetics(
                 x: keep.iter().map(|i| e.t[*i]).collect(),
                 observed: keep.iter().filter_map(|i| s.y[*i]).collect(),
                 calculated: keep.iter().map(|i| c[at][*i]).collect(),
+                smooth: dense
+                    .get_mut(at)
+                    .map_or_else(Default::default, |y| [grid.clone(), std::mem::take(y)]),
             });
             at += 1;
         }

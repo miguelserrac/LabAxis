@@ -1,0 +1,24 @@
+[package]
+name = "labaxis-core"
+description = "LabAxis: documento, órdenes reversibles, proyectos, gráficas y exportación"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+labaxis-chem.workspace = true
+labaxis-data.workspace = true
+labaxis-solve.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -443,7 +443,17 @@ pub fn fit_temperatures(celsius: &[f64], log_k: &[f64], with_dcp: bool) -> Check
     match fit(&params, &mut f, &|| false) {
         Ok(r) => {
             let calculated = celsius.iter().map(|c| model(&r.values, *c)).collect();
+            let (a, b) = celsius
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), c| {
+                    (a.min(*c), b.max(*c))
+                });
+            let grid: Vec<f64> = (0..=100)
+                .map(|i| a + (b - a) * f64::from(i) / 100.0)
+                .collect();
+            let smooth = grid.iter().map(|c| model(&r.values, *c)).collect();
             let series = vec![Fitted {
+                smooth: [grid, smooth],
                 name: "log K".into(),
                 x: celsius.to_vec(),
                 observed: log_k.to_vec(),
