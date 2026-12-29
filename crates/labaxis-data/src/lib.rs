@@ -583,7 +583,7 @@ pub fn substances() -> &'static [Substance] {
 
 /// Sustancias con una composición y carga dadas; `state` filtra por estado.
 pub fn substances_of(name: &str, state: Option<&str>) -> Vec<&'static Substance> {
-    let Ok(f) = Formula::parse(name) else {
+    let Ok(f) = Formula::from_database(name) else {
         return Vec::new();
     };
     static INDEX: OnceLock<HashMap<String, Vec<usize>>> = OnceLock::new();
@@ -597,7 +597,7 @@ pub fn substances_of(name: &str, state: Option<&str>) -> Vec<&'static Substance>
     let index = INDEX.get_or_init(|| {
         let mut m: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, s) in substances().iter().enumerate() {
-            if let Ok(f) = Formula::parse(s.formula) {
+            if let Ok(f) = Formula::from_database(s.formula) {
                 m.entry(hash(&f)).or_default().push(i);
             }
         }

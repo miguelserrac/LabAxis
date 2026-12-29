@@ -4,7 +4,7 @@ use crate::{
     build::Problem,
     diagram::{cancelled, Cancel},
     kinetics::{self, Kinetics, Law},
-    report::{volts_per_pe, Checked},
+    report::{volts_per_pe, Checked, Status},
     system::{Input, System},
     titration::{self, Runner, Titration},
 };
@@ -126,12 +126,31 @@ pub fn report(
             ));
         }
     }
+    let loose: Vec<&str> = (0..n)
+        .filter(|a| f.positive[*a] && !(f.half[*a] < f.values[*a].abs()))
+        .map(|a| names[a].0.as_str())
+        .collect();
+    if !loose.is_empty() {
+        let list = loose.join(", ");
+        w.push(Msg::new(
+            "undetermined",
+            format!("Los datos no determinan {list}: su intervalo de confianza es mayor que el propio valor. Prueba con otros valores iniciales, fija el parámetro o añade datos."),
+            format!("The data do not determine {list}: the confidence interval is larger than the value itself. Try other starting values, fix the parameter or add data."),
+        ));
+    }
     let all: Vec<f64> = series
         .iter()
         .flat_map(|s| s.observed.iter().copied())
         .collect();
     let mean = all.iter().sum::<f64>() / all.len() as f64;
     let total: f64 = all.iter().map(|y| (y - mean).powi(2)).sum();
+    if total > 0.0 && f.sse > 0.5 * total {
+        w.push(Msg::new(
+            "poor_fit",
+            "El modelo no describe los datos: deja sin explicar más de la mitad de su variación. Revisa el modelo y los valores iniciales.",
+            "The model does not describe the data: it leaves more than half of their variation unexplained. Check the model and the starting values.",
+        ));
+    }
     let params = names
         .into_iter()
         .enumerate()
@@ -633,6 +652,23 @@ fn run_kinetics(
                 format!("The times of \"{}\" must be positive and each column needs one value per time.", e.name),
             ));
         }
+        if let Some(i) = e
+            .initial
+            .iter()
+            .find(|i| !first.m.species.contains(&i.name))
+        {
+            return Err(Msg::new(
+                "data",
+                format!(
+                    "«{}» da la concentración inicial de {}, que no está en el mecanismo.",
+                    e.name, i.name
+                ),
+                format!(
+                    "\"{}\" gives the initial concentration of {}, which is not in the mechanism.",
+                    e.name, i.name
+                ),
+            ));
+        }
         for s in &e.series {
             if !first.m.species.contains(&s.species) {
                 return Err(Msg::new(
@@ -749,6 +785,8 @@ fn run_kinetics(
             o
         })
         .collect();
+    // Agotamientos del último cálculo, con el número del experimento.
+    let spent = std::cell::RefCell::new(Vec::new());
     let calculate = |x: &[f64], grid: Option<&[Vec<f64>]>| -> Option<Vec<Vec<f64>>> {
         let mut q = k.clone();
         for (p, v) in params.iter().zip(x) {
@@ -778,6 +816,7 @@ fn run_kinetics(
             }
         }
         let mut out = Vec::new();
+        spent.borrow_mut().clear();
         for (n, (e, o)) in data.iter().zip(&orders).enumerate() {
             let mut w = q.clone();
             w.celsius = e.celsius.unwrap_or(k.celsius);
@@ -792,14 +831,19 @@ fn run_kinetics(
                 None => o.iter().map(|i| e.t[*i]).collect(),
             };
             let r = kinetics::integrate(&m, &y0, &times, 1e-9, cancel).ok()?;
+            spent
+                .borrow_mut()
+                .extend(r.exhausted.iter().map(|x| (n, *x)));
+            // Más allá de donde vale la ley de velocidad no hay nada que comparar.
+            if r.rows.len() < times.len() {
+                return None;
+            }
             for s in &e.series {
                 let j = m.m.species.iter().position(|x| *x == s.species)?;
                 let mut c = vec![0.0; times.len()];
                 for row in 0..times.len() {
                     let i = if grid.is_some() { row } else { o[row] };
-                    // Tras agotarse un reactivo se mantiene el último valor.
-                    let r = r.rows.get(row).or(r.rows.last())?;
-                    c[i] = r[j];
+                    c[i] = r.rows[row][j];
                 }
                 out.push(c);
             }
@@ -818,14 +862,63 @@ fn run_kinetics(
         }
         Some(r)
     };
-    let f = fit(&search, &mut residuals, &|| cancel()).map_err(|e| {
-        if cancel() {
-            cancelled()
-        } else {
-            failure(e)
+    let mut f = fit(&search, &mut residuals, &|| cancel());
+    // Desde un inicio malo se puede acabar lejos del mínimo: segundo intento con
+    // constantes del orden que sugieren los tiempos y las concentraciones.
+    let clean = |f: &Fit| {
+        f.converged
+            && !f.at_limit.contains(&true)
+            && (0..f.values.len()).all(|a| !f.positive[a] || f.half[a] < f.values[a])
+    };
+    if !f.as_ref().is_ok_and(clean) {
+        let mut t: Vec<f64> = data.iter().flat_map(|e| e.t.iter().copied()).collect();
+        t.retain(|t| *t > 0.0);
+        t.sort_by(f64::total_cmp);
+        let y = observed.iter().flat_map(|o| o.y.iter().flatten());
+        let c = y.fold(0.0f64, |a, b| a.max(*b));
+        if let (Some(mid), true) = (t.get(t.len() / 2), c > 0.0) {
+            for faster in [1.0, 10.0, 0.1] {
+                let mut again = search.clone();
+                for (p, q) in again.iter_mut().zip(params) {
+                    if let KineticParam::Rate(n) = q {
+                        let path = first.m.paths.iter().find(|p| p.constant == *n);
+                        let order: f64 = path.map_or(1.0, |p| p.orders.iter().map(|o| o.1).sum());
+                        p.start = faster / mid * c.powf(1.0 - order);
+                        p.scale = p.start;
+                    }
+                }
+                let Ok(g) = fit(&again, &mut residuals, &|| cancel()) else {
+                    continue;
+                };
+                let better = f.as_ref().map_or(true, |f| g.sse < f.sse * (1.0 - 1e-9));
+                let done = clean(&g);
+                if better {
+                    f = Ok(g);
+                }
+                if done {
+                    break;
+                }
+            }
         }
-    })?;
+    }
+    let f = f.map_err(|e| if cancel() { cancelled() } else { failure(e) })?;
     let c = calculate(&f.values, None).ok_or_else(|| failure(Failure::Start))?;
+    let gone: Vec<Msg> = spent
+        .borrow()
+        .iter()
+        .map(|(n, x): &(usize, kinetics::Exhausted)| {
+            let m = x.message(&first.m);
+            if data.len() < 2 {
+                return m;
+            }
+            let of = &data[*n].name;
+            Msg::new(
+                "exhausted",
+                format!("{of}: {}", m.es),
+                format!("{of}: {}", m.en),
+            )
+        })
+        .collect();
     let grids: Vec<Vec<f64>> = data.iter().map(|e| refine(&e.t, 200)).collect();
     let mut dense = calculate(&f.values, Some(&grids)).unwrap_or_default();
     let mut series = Vec::new();
@@ -850,7 +943,12 @@ fn run_kinetics(
             at += 1;
         }
     }
-    Ok(report(f, names, &starts, series))
+    let mut r = report(f, names, &starts, series);
+    if !gone.is_empty() {
+        r.warnings.extend(gone);
+        r.status = Status::Warnings;
+    }
+    Ok(r)
 }
 
 /// Lleva al modelo los valores ajustados.
@@ -881,7 +979,7 @@ pub fn accept_kinetics(k: &mut Kinetics, params: &[KineticParam], f: &FitReport)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{kinetics::Rate, report::Status, titration::Signal};
+    use crate::{kinetics::Rate, titration::Signal};
 
     fn never() -> bool {
         false
@@ -1131,5 +1229,105 @@ mod tests {
         assert!((f.params[1].value - 65.0).abs() < 1e-3, "{:?}", f.params);
         let r = fit_kinetics(&guess, &data[..1], &q, &never);
         assert_eq!(r.warnings[0].code, "one_temperature");
+    }
+
+    fn mechanism(text: &str, start: &[(&str, f64)], y0: &[(&str, f64)]) -> Kinetics {
+        Kinetics {
+            reactions: text.into(),
+            rates: start
+                .iter()
+                .map(|(n, k)| Rate {
+                    name: (*n).into(),
+                    law: Law::Value(*k),
+                })
+                .collect(),
+            initial: y0
+                .iter()
+                .map(|(n, c)| Input {
+                    name: (*n).into(),
+                    total: *c,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn series(t: &[f64], list: &[(&str, &dyn Fn(f64) -> f64)]) -> Vec<Experiment> {
+        vec![Experiment {
+            name: "1".into(),
+            t: t.to_vec(),
+            series: list
+                .iter()
+                .map(|(n, f)| Observed {
+                    species: (*n).into(),
+                    y: t.iter().map(|t| Some(f(*t))).collect(),
+                })
+                .collect(),
+            ..Default::default()
+        }]
+    }
+
+    /// Datos que siguen después de agotarse el reactivo.
+    #[test]
+    fn fits_beyond_the_end_of_a_reactant() {
+        let t: Vec<f64> = (0..7).map(|i| 3.0 * f64::from(i)).collect();
+        let data = series(&t, &[("A", &|t| (1.0 - 0.1 * t).max(0.0))]);
+        let k = mechanism("A -> B ; k ; A^0", &[("k", 0.09)], &[("A", 1.0)]);
+        let r = fit_kinetics(&k, &data, &[KineticParam::Rate("k".into())], &never);
+        let codes: Vec<&str> = r.warnings.iter().map(|w| w.code.as_str()).collect();
+        assert_eq!(codes, ["exhausted"]);
+        let v = r.value.unwrap();
+        assert!((v.params[0].value - 0.1).abs() < 1e-6, "{:?}", v.params);
+
+        let b = |t: f64| {
+            if t < 10.0 {
+                0.5 * (1.0 - (-0.2 * t).exp())
+            } else {
+                0.5 * (1.0 - (-2.0f64).exp()) * (-0.2 * (t - 10.0)).exp()
+            }
+        };
+        let t: Vec<f64> = (0..13).map(|i| 2.5 * f64::from(i)).collect();
+        let k = mechanism(
+            "A -> B ; k0 ; A^0\nB -> C ; k1",
+            &[("k0", 0.1), ("k1", 0.15)],
+            &[("A", 1.0)],
+        );
+        let p = [KineticParam::Rate("k1".into())];
+        let v = fit_kinetics(&k, &series(&t, &[("B", &b)]), &p, &never);
+        assert!((v.value.unwrap().params[0].value - 0.2).abs() < 1e-6);
+    }
+
+    /// Desde valores iniciales malos se llega al mínimo o se avisa.
+    #[test]
+    fn bad_starting_values_never_pass_as_verified() {
+        let (k1, k2) = (0.3, 0.1);
+        let round = |x: f64| (x * 1e3).round() / 1e3;
+        let a = |t: f64| round((-k1 * t).exp());
+        let b = |t: f64| round(k1 / (k2 - k1) * ((-k1 * t).exp() - (-k2 * t).exp()));
+        let t: Vec<f64> = (0..11).map(|i| 3.0 * f64::from(i)).collect();
+        let data = series(&t, &[("A", &a), ("B", &b)]);
+        let p = ["k1", "k2"].map(|n| KineticParam::Rate(n.into()));
+        let mut good = 0;
+        let tries = [1e-3, 0.03, 1.0, 10.0, 100.0];
+        for x in tries {
+            for y in tries {
+                let k = mechanism(
+                    "A -> B ; k1\nB -> C ; k2",
+                    &[("k1", x), ("k2", y)],
+                    &[("A", 1.0)],
+                );
+                let r = fit_kinetics(&k, &data, &p, &never);
+                let Some(v) = r.value else { continue };
+                let near =
+                    (v.params[0].value - k1).abs() < 0.01 && (v.params[1].value - k2).abs() < 0.01;
+                good += usize::from(near);
+                assert!(
+                    near || r.status == Status::Warnings,
+                    "{x} {y}: {:?}",
+                    v.params
+                );
+            }
+        }
+        assert_eq!(good, 25);
     }
 }

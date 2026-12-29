@@ -98,8 +98,18 @@ fn split(text: &str, sep: char) -> Vec<Vec<String>> {
     rows
 }
 
+/// `1,200` puede ser 1,2 o mil doscientos: no se adivina.
+fn ambiguous(s: &str) -> bool {
+    s.rsplit_once(',').is_some_and(|(a, b)| {
+        !s.contains('.')
+            && b.len() == 3
+            && b.bytes().all(|x| x.is_ascii_digit())
+            && !a.trim_start_matches(['-', '+', '0']).is_empty()
+    })
+}
+
 fn value(s: &str) -> Option<f64> {
-    num::parse(s.trim()).filter(|x| x.is_finite())
+    num::parse(s.trim()).filter(|_| !ambiguous(s.trim()))
 }
 
 impl Sheet {
@@ -112,6 +122,12 @@ impl Sheet {
                 let t = r[j].trim();
                 if t.is_empty() {
                     return Ok(None);
+                }
+                if ambiguous(t) {
+                    return Err(bad(
+                        format!("«{t}» puede llevar una coma decimal o de millares. Escríbelo con punto decimal y sin separador de millares."),
+                        format!("The comma in \"{t}\" may be decimal or a thousands separator. Write it with a decimal point and no thousands separator."),
+                    ));
                 }
                 value(t).map(Some).ok_or_else(|| {
                     bad(
@@ -129,12 +145,6 @@ impl Sheet {
                 })
             })
             .collect()
-    }
-
-    fn text_column(&self, j: usize) -> bool {
-        self.rows
-            .iter()
-            .any(|r| !r[j].trim().is_empty() && value(&r[j]).is_none())
     }
 }
 
@@ -166,24 +176,76 @@ pub fn titration(text: &str) -> Result<(Vec<f64>, Vec<f64>), Msg> {
     Ok(v.into_iter().map(|p| (p[0], p[1])).unzip())
 }
 
+/// Nombre de una cabecera y su unidad: `tiempo_min`, `T (K)`.
+fn unit_of<'a>(h: &'a str, names: &[&str]) -> Option<&'a str> {
+    let named = |n: &&str| {
+        let rest = h.strip_prefix(*n)?;
+        let edge = rest.is_empty() || rest.starts_with(['_', ' ', '(', '[', '/', ',']);
+        edge.then(|| rest.trim_matches(|c: char| "_ ()[]/,°".contains(c)))
+    };
+    names.iter().find_map(named)
+}
+
+/// Segundos de cada unidad de tiempo.
+fn seconds(unit: &str) -> Option<f64> {
+    Some(match unit {
+        "" | "s" | "seg" | "sec" | "segundos" | "seconds" => 1.0,
+        "ms" => 1e-3,
+        "min" | "minutos" | "minutes" => 60.0,
+        "h" | "hr" | "horas" | "hours" => 3600.0,
+        "d" | "dias" | "days" => 86_400.0,
+        _ => return None,
+    })
+}
+
 /// Experimentos cinéticos en formato ancho (`tiempo, A, B…`) o largo
 /// (`tiempo, especie, concentración`), con una columna opcional de experimento
-/// y otra de temperatura.
+/// y otra de temperatura. El tiempo sale en segundos y la temperatura en °C.
 pub fn kinetics(text: &str) -> Result<Vec<Experiment>, Msg> {
     let s = parse(text)?;
-    let find = |names: &[&str]| {
-        s.header.iter().position(|h| {
-            let h = labaxis_data::fold(h);
-            names.iter().any(|n| {
-                h == *n || h.starts_with(&format!("{n}_")) || h.starts_with(&format!("{n} "))
-            })
-        })
-    };
+    let heads: Vec<String> = s.header.iter().map(|h| labaxis_data::fold(h)).collect();
+    let find = |names: &[&str]| heads.iter().position(|h| unit_of(h, names).is_some());
     let run = find(&["experimento", "experiment", "ensayo", "run"]);
-    let temp = find(&["temperatura", "temperature", "t_c", "celsius"]);
-    let time = find(&["tiempo", "time", "t", "t_s"])
-        .filter(|t| Some(*t) != temp)
+    // `T` es la temperatura si hay otra columna que pueda ser el tiempo.
+    let degrees = |u: &str| matches!(u, "c" | "k" | "celsius" | "kelvin");
+    let warm = &["temperatura", "temperature", "temp", "celsius", "kelvin"];
+    let lone = || {
+        let t = s.header.iter().position(|h| h.trim() == "T")?;
+        let mut others = heads.iter().enumerate().filter(|x| x.0 != t);
+        others
+            .any(|(_, h)| unit_of(h, &["tiempo", "time", "t"]).is_some_and(|u| !degrees(u)))
+            .then_some(t)
+    };
+    let temp = find(warm)
+        .or_else(|| {
+            let t = |h: &String| unit_of(h, &["t"]).is_some_and(degrees);
+            heads.iter().position(t)
+        })
+        .or_else(lone);
+    let clock = &["tiempo", "time", "t"];
+    let time = (0..heads.len())
+        .find(|j| Some(*j) != temp && unit_of(&heads[*j], clock).is_some())
+        .or_else(|| (0..heads.len()).find(|j| ![temp, run].contains(&Some(*j))))
         .unwrap_or(0);
+    let unit = unit_of(&heads[time], clock).unwrap_or("");
+    let scale = seconds(unit).ok_or_else(|| {
+        bad(
+            format!(
+                "No se reconoce la unidad de tiempo de «{}». Usa s, min, h o d.",
+                s.header[time]
+            ),
+            format!(
+                "The time unit of \"{}\" is not known. Use s, min, h or d.",
+                s.header[time]
+            ),
+        )
+    })?;
+    let kelvin = temp.is_some_and(|j| {
+        let h = &heads[j];
+        h.starts_with("kelvin")
+            || unit_of(h, &["temperatura", "temperature", "temp", "t"])
+                .is_some_and(|u| matches!(u, "k" | "kelvin"))
+    });
     let species = find(&["especie", "species"]);
     let rest: Vec<usize> = (0..s.header.len())
         .filter(|j| ![run, temp, Some(time), species].contains(&Some(*j)))
@@ -194,59 +256,100 @@ pub fn kinetics(text: &str) -> Result<Vec<Experiment>, Msg> {
             "A time column and at least one concentration column are needed.",
         ));
     }
-    if let Some(j) = rest.iter().find(|j| s.text_column(**j)) {
-        s.numbers(*j)?;
+    if species.is_some() && rest.len() > 1 {
+        let list: Vec<&str> = rest.iter().map(|j| s.header[*j].as_str()).collect();
+        let list = list.join(", ");
+        return Err(bad(
+            format!("Con una columna de especie solo puede haber una de valores, y hay varias: {list}. Quita las que sobren."),
+            format!("With a species column there can be only one column of values, and there are several: {list}. Remove the extra ones."),
+        ));
     }
     let times = s.numbers(time)?;
-    let kelvin = temp.map(|j| s.numbers(j)).transpose()?;
+    let degrees = temp.map(|j| s.numbers(j)).transpose()?;
     let columns: Vec<Vec<Option<f64>>> = rest
         .iter()
         .map(|j| s.numbers(*j))
         .collect::<Result<_, _>>()?;
     let mut out: Vec<Experiment> = Vec::new();
+    let mut keys: Vec<(String, Option<f64>)> = Vec::new();
     for (i, t) in times.iter().enumerate() {
-        let Some(t) = t else { continue };
-        let celsius = kelvin.as_ref().and_then(|k| k[i]);
-        let name = match (run, celsius) {
-            (Some(j), _) => s.rows[i][j].trim().to_owned(),
-            (None, Some(c)) => format!("{} °C", num::exact(c)),
-            _ => String::new(),
+        let Some(t) = t.map(|t| t * scale) else {
+            if columns.iter().all(|c| c[i].is_none()) {
+                continue;
+            }
+            return Err(bad(
+                format!("Al dato {} le falta el tiempo.", i + 1),
+                format!("Row {} has no time.", i + 1),
+            ));
         };
-        let k = out.iter().position(|e| e.name == name).unwrap_or_else(|| {
+        let celsius = degrees.as_ref().and_then(|k| k[i]).map(|x| {
+            if kelvin {
+                ((x - 273.15) * 1e6).round() / 1e6
+            } else {
+                x
+            }
+        });
+        // El mismo ensayo a otra temperatura es otro experimento.
+        let label = run.map_or("", |j| s.rows[i][j].trim());
+        let same = |e: &(String, Option<f64>)| e.0 == label && e.1 == celsius;
+        let k = keys.iter().position(same).unwrap_or_else(|| {
+            keys.push((label.to_owned(), celsius));
             out.push(Experiment {
-                name: name.clone(),
                 celsius,
                 ..Default::default()
             });
             out.len() - 1
         });
         let e = &mut out[k];
-        let row = e.t.iter().position(|x| x == t).unwrap_or_else(|| {
-            e.t.push(*t);
-            e.series.iter_mut().for_each(|s| s.y.push(None));
-            e.t.len() - 1
-        });
+        // Serie y valor de cada celda de la fila.
+        let mut cells = Vec::new();
         for (c, j) in columns.iter().zip(&rest) {
             let n = match species {
                 Some(k) => s.rows[i][k].trim(),
                 None => s.header[*j].as_str(),
             };
             let len = e.t.len();
-            let q = e
-                .series
-                .iter()
-                .position(|s| s.species == n)
-                .unwrap_or_else(|| {
+            let at = e.series.iter().position(|s| s.species == n);
+            cells.push((
+                at.unwrap_or_else(|| {
                     e.series.push(Observed {
                         species: n.to_owned(),
                         y: vec![None; len],
                     });
                     e.series.len() - 1
-                });
-            if c[i].is_some() {
-                e.series[q].y[row] = c[i];
+                }),
+                c[i],
+            ));
+        }
+        // Una réplica en el mismo instante es otra medida, no la sustituye.
+        let free = |row: usize| {
+            e.t[row] == t
+                && cells
+                    .iter()
+                    .all(|(q, v)| v.is_none() || e.series[*q].y[row].is_none())
+        };
+        let row = (0..e.t.len()).find(|r| free(*r)).unwrap_or_else(|| {
+            e.t.push(t);
+            e.series.iter_mut().for_each(|s| s.y.push(None));
+            e.t.len() - 1
+        });
+        for (q, v) in cells {
+            if v.is_some() {
+                e.series[q].y[row] = v;
             }
         }
+    }
+    // Nombres: el del ensayo, con la temperatura si hace falta para distinguirlos.
+    for (i, e) in out.iter_mut().enumerate() {
+        let (label, c) = &keys[i];
+        let twin = keys.iter().filter(|k| k.0 == *label).count() > 1;
+        let degrees = c.map(|c| format!("{} °C", num::exact(c)));
+        e.name = match (label.is_empty(), degrees) {
+            (true, Some(d)) => d,
+            (false, Some(d)) if twin => format!("{label} · {d}"),
+            (false, _) => label.clone(),
+            (true, None) => String::new(),
+        };
     }
     if out.iter().all(|e| e.t.is_empty()) {
         return Err(bad(
@@ -302,6 +405,45 @@ mod tests {
             ("35 °C", Some(35.0))
         );
         assert_eq!(runs[1].t, vec![0.0, 5.0]);
+    }
+
+    #[test]
+    fn nothing_is_lost_or_guessed() {
+        let one = |t: &str| kinetics(t).unwrap().remove(0);
+        // Réplicas en el mismo instante, en ancho y en largo.
+        let e = one("tiempo_s,A\n0,1.00\n0,0.90\n10,0.50\n10,0.60\n");
+        assert_eq!(e.t, [0.0, 0.0, 10.0, 10.0]);
+        assert_eq!(e.series[0].y.iter().flatten().count(), 4);
+        let e = one("t,especie,c\n0,A,1\n0,A,0.9\n0,B,0\n0,B,0.1\n");
+        assert_eq!((e.t.len(), e.series.len()), (2, 2));
+        assert!(e.series.iter().all(|s| s.y.iter().all(Option::is_some)));
+        // Una columna de errores no es una concentración.
+        assert!(kinetics("tiempo,especie,c,error\n0,A,1,0.01\n").is_err());
+        // El mismo ensayo a dos temperaturas.
+        let v = kinetics("ensayo,temperatura,t,A\n1,25,0,1\n1,35,0,1\n1,35,5,0.2\n").unwrap();
+        assert_eq!((v.len(), v[1].t.len(), v[1].celsius), (2, 2, Some(35.0)));
+        assert_eq!(v[1].name, "1 · 35 °C");
+        // La temperatura no es el tiempo, y las unidades cuentan.
+        for h in ["T_C,t_s,A", "T,t,A", "T (°C),t (s),A", "temp,time,A"] {
+            let e = one(&format!("{h}\n25,0,1\n25,60,0.5\n"));
+            assert_eq!((e.celsius, &e.t[..]), (Some(25.0), &[0.0, 60.0][..]), "{h}");
+            assert_eq!(e.series.len(), 1);
+        }
+        assert_eq!(one("T_K,t_min,A\n298.15,2,1\n").celsius, Some(25.0));
+        for (h, want) in [
+            ("tiempo_min", 120.0),
+            ("tiempo (min)", 120.0),
+            ("t_h", 7200.0),
+            ("t", 2.0),
+        ] {
+            assert_eq!(one(&format!("{h},A\n2,1\n")).t, [want], "{h}");
+        }
+        assert!(kinetics("tiempo_lustros,A\n2,1\n").is_err());
+        assert!(kinetics("t,A\n0,1\n,0.5\n").is_err());
+        // Millares.
+        assert!(pairs("V,y\n\"1,200\",5\n").is_err());
+        assert_eq!(pairs("V,y\n\"0,125\",5\n").unwrap(), [[0.125, 5.0]]);
+        assert_eq!(pairs("V;y\n1,200;5\n").unwrap(), [[1.2, 5.0]]);
     }
 
     #[test]

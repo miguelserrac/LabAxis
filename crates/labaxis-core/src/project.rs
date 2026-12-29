@@ -113,7 +113,22 @@ pub fn read_text(path: &Path, max: u64) -> Result<String, Msg> {
 }
 
 pub fn save(path: &Path, doc: &Document) -> Result<(), Msg> {
-    write_atomic(path, to_json(doc).as_bytes())
+    let text = to_json(doc);
+    // Mejor avisar ahora que descubrir después que el archivo no se abre.
+    from_json(&text).map_err(|e| {
+        Msg::new(
+            "unsaveable",
+            format!(
+                "El proyecto no se ha guardado porque no se podría volver a abrir. {}",
+                e.es
+            ),
+            format!(
+                "The project was not saved because it could not be opened again. {}",
+                e.en
+            ),
+        )
+    })?;
+    write_atomic(path, text.as_bytes())
 }
 
 /// Escribe en un archivo temporal contiguo y lo renombra al terminar.
@@ -162,6 +177,19 @@ mod tests {
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(text.contains("\"schema_version\": 1"));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn never_writes_what_it_could_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.labaxis");
+        let mut doc = Document::default();
+        doc.system.celsius = f64::INFINITY;
+        assert_eq!(save(&p, &doc).unwrap_err().code, "unsaveable");
+        doc = Document::default();
+        doc.kinetics.setup.reactions = "A -> B ; k\n".repeat(3000);
+        assert_eq!(save(&p, &doc).unwrap_err().code, "unsaveable");
+        assert!(!p.exists());
     }
 
     #[test]

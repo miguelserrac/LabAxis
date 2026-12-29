@@ -143,7 +143,14 @@ fn side(text: &str, n: usize) -> Result<Side, Msg> {
         } else {
             (p[..digits].parse().unwrap_or(f64::NAN), p[digits..].trim())
         };
-        let good = name.starts_with(char::is_alphabetic) && !name.contains(char::is_whitespace);
+        // Un + seguido de letra une dos nombres, como en `B+C`.
+        let mut c = name.chars().peekable();
+        let mut joined = false;
+        while let Some(x) = c.next() {
+            joined |= x == '+' && c.peek().is_some_and(|x| x.is_alphabetic());
+        }
+        let good =
+            name.starts_with(char::is_alphabetic) && !name.contains(char::is_whitespace) && !joined;
         if !good || !(coeff > 0.0) {
             return Err(line_error(
                 n,
@@ -528,16 +535,56 @@ pub fn initial(k: &Kinetics, m: &Mechanism) -> Result<Vec<f64>, Msg> {
     Ok(y)
 }
 
+/// Agotamiento de una especie que se consume con orden menor que uno.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Exhausted {
+    pub t: f64,
+    pub species: usize,
+    /// Otra reacción la sigue produciendo: la ley de velocidad ya no dice
+    /// cuánto se consume y el cálculo termina ahí.
+    pub stops: bool,
+}
+
 /// Resultado de una integración: valores en los tiempos pedidos.
 pub struct Samples {
     /// Una fila por tiempo alcanzado.
     pub rows: Vec<Vec<f64>>,
     pub steps: usize,
     pub implicit: bool,
-    /// Instante en el que un reactivo se agota con orden menor que uno.
-    pub exhausted: Option<(f64, usize)>,
+    pub exhausted: Vec<Exhausted>,
 }
 
+impl Model {
+    /// Camino que consume `i` a una velocidad que no se anula con ella.
+    fn drains(&self, p: usize, i: usize) -> bool {
+        let q = &self.m.paths[p];
+        let order = q.orders.iter().find(|o| o.0 == i).map_or(0.0, |o| o.1);
+        self.k[p] > 0.0 && order < 1.0 && q.change.iter().any(|c| c.0 == i && c.1 < 0.0)
+    }
+
+    fn makes(&self, p: usize, i: usize) -> bool {
+        self.k[p] > 0.0 && self.m.paths[p].change.iter().any(|c| c.0 == i && c.1 > 0.0)
+    }
+
+    /// Variación neta de `i` cuando ya no queda nada de ella.
+    fn net_without(&self, i: usize, y: &[f64]) -> f64 {
+        let mut y = y.to_vec();
+        y[i] = 0.0;
+        let all = self.m.paths.iter().enumerate();
+        all.map(|(p, q)| {
+            let k = q.change.iter().find(|c| c.0 == i).map_or(0.0, |c| c.1);
+            if k == 0.0 {
+                0.0
+            } else {
+                k * self.rate(p, &y)
+            }
+        })
+        .sum()
+    }
+}
+
+/// Integra y muestrea. Una especie que se consume con orden menor que uno puede
+/// agotarse en un instante finito: desde ahí su consumo se detiene.
 pub fn integrate(
     m: &Model,
     y0: &[f64],
@@ -552,87 +599,117 @@ pub fn integrate(
         atol: rtol * 1e-4 * top,
         ..Default::default()
     };
-    // Especies que se consumen a una velocidad que no se anula con ellas.
-    let risky: Vec<usize> = (0..y0.len())
-        .filter(|i| {
-            m.m.paths.iter().any(|p| {
-                let order = p.orders.iter().find(|o| o.0 == *i).map_or(0.0, |o| o.1);
-                p.change.iter().any(|c| c.0 == *i && c.1 < 0.0) && order < 1.0
-            })
-        })
-        .collect();
-    let mut rows: Vec<Vec<f64>> = Vec::with_capacity(times.len());
-    let mut exhausted = None;
-    let start = times.first().copied().unwrap_or(0.0).min(0.0);
-    let mut v = vec![0.0; y0.len()];
-    while rows.len() < times.len() && times[rows.len()] <= start {
-        rows.push(y0.to_vec());
+    let mut start = times.first().copied().unwrap_or(0.0).min(0.0);
+    let mut out = Samples {
+        rows: Vec::with_capacity(times.len()),
+        steps: 0,
+        implicit: false,
+        exhausted: Vec::new(),
+    };
+    while out.rows.len() < times.len() && times[out.rows.len()] <= start {
+        out.rows.push(y0.to_vec());
     }
     let Some(end) = times.last().copied().filter(|e| *e > start) else {
-        return Ok(Samples {
-            rows,
-            steps: 0,
-            implicit: false,
-            exhausted,
-        });
+        return Ok(out);
     };
-    let r = flow::integrate(m, start, y0, end, &set, &|| cancel(), &mut |s| {
-        if let Some(i) = risky.iter().find(|i| s.y1[**i] < 0.0) {
-            // Instante del cero, por bisección en la salida densa.
-            let (mut a, mut b) = (s.t0, s.t1);
-            for _ in 0..60 {
-                let c = 0.5 * (a + b);
-                s.at(c, &mut v);
-                if v[*i] < 0.0 {
-                    b = c;
-                } else {
-                    a = c;
+    let mut model = Model {
+        m: m.m.clone(),
+        k: m.k.clone(),
+    };
+    let mut from = y0.to_vec();
+    let mut v = vec![0.0; y0.len()];
+    // Cada vuelta termina en el final o con una especie menos que consumir.
+    loop {
+        let now = &model;
+        let risky: Vec<usize> = (0..y0.len())
+            .filter(|i| (0..now.k.len()).any(|p| now.drains(p, *i)))
+            .collect();
+        let rows = &mut out.rows;
+        let mut empty: Option<(f64, usize)> = None;
+        let mut state = Vec::new();
+        let r = flow::integrate(now, start, &from, end, &set, &|| cancel(), &mut |s| {
+            for i in &risky {
+                if s.y1[*i] >= 0.0 {
+                    continue;
+                }
+                // Instante del cero, por bisección en la salida densa.
+                let (mut a, mut b) = (s.t0, s.t1);
+                for _ in 0..60 {
+                    let c = 0.5 * (a + b);
+                    s.at(c, &mut v);
+                    if v[*i] < 0.0 {
+                        b = c;
+                    } else {
+                        a = c;
+                    }
+                }
+                s.at(a, &mut v);
+                // Si se sigue formando más deprisa de lo que se gasta, es un
+                // redondeo del integrador y no un agotamiento.
+                if now.net_without(*i, &v) <= 0.0 && empty.is_none_or(|e| a < e.0) {
+                    empty = Some((a, *i));
+                    state.clone_from(&v);
                 }
             }
-            exhausted = Some((a, *i));
-        }
-        let limit = exhausted.map_or(s.t1, |e| e.0);
-        while rows.len() < times.len() && times[rows.len()] <= limit {
-            if times[rows.len()] == s.t1 {
-                rows.push(s.y1.to_vec());
-            } else {
-                s.at(times[rows.len()], &mut v);
-                rows.push(v.clone());
+            let limit = empty.map_or(s.t1, |e| e.0);
+            while rows.len() < times.len() && times[rows.len()] <= limit {
+                if times[rows.len()] == s.t1 {
+                    rows.push(s.y1.to_vec());
+                } else {
+                    s.at(times[rows.len()], &mut v);
+                    rows.push(v.clone());
+                }
+            }
+            empty.is_none()
+        });
+        out.steps += r.steps;
+        out.implicit |= r.switched.is_some();
+        let stop = |es: &str, en: &str| {
+            let t = num::sig(r.t, 3);
+            Err(Msg::new(
+                "integration",
+                format!("El cálculo se detuvo en t = {t} s: {es}"),
+                format!("The calculation stopped at t = {t} s: {en}"),
+            ))
+        };
+        match r.end {
+            End::Done => {}
+            End::Asked if empty.is_some() => {}
+            End::Cancelled | End::Asked => return Err(cancelled()),
+            End::TooManySteps => {
+                return stop(
+                    "hacen falta demasiados pasos. Reduce el tiempo final o revisa las constantes.",
+                    "too many steps are needed. Reduce the end time or check the constants.",
+                )
+            }
+            End::MinStep | End::Undefined => {
+                return stop(
+                    "las concentraciones crecen sin límite o la ley de velocidad no está definida. Revisa los órdenes y las constantes.",
+                    "concentrations grow without bound or the rate law is undefined. Check the orders and constants.",
+                )
             }
         }
-        exhausted.is_none()
-    });
-    let stop = |es: &str, en: &str| {
-        let t = num::sig(r.t, 3);
-        Err(Msg::new(
-            "integration",
-            format!("El cálculo se detuvo en t = {t} s: {es}"),
-            format!("The calculation stopped at t = {t} s: {en}"),
-        ))
-    };
-    match r.end {
-        End::Done => {}
-        End::Asked if exhausted.is_some() => {}
-        End::Cancelled | End::Asked => return Err(cancelled()),
-        End::TooManySteps => {
-            return stop(
-                "hacen falta demasiados pasos. Reduce el tiempo final o revisa las constantes.",
-                "too many steps are needed. Reduce the end time or check the constants.",
-            )
+        let Some((t, i)) = empty else {
+            return Ok(out);
+        };
+        let stops = (0..model.k.len()).any(|p| model.makes(p, i));
+        out.exhausted.push(Exhausted {
+            t,
+            species: i,
+            stops,
+        });
+        if stops || out.rows.len() >= times.len() {
+            return Ok(out);
         }
-        End::MinStep | End::Undefined => {
-            return stop(
-                "las concentraciones crecen sin límite o la ley de velocidad no está definida. Revisa los órdenes y las constantes.",
-                "concentrations grow without bound or the rate law is undefined. Check the orders and constants.",
-            )
+        for p in 0..model.k.len() {
+            if model.drains(p, i) {
+                model.k[p] = 0.0;
+            }
         }
+        state[i] = 0.0;
+        from.clone_from(&state);
+        start = t;
     }
-    Ok(Samples {
-        rows,
-        steps: r.steps,
-        implicit: r.switched.is_some(),
-        exhausted,
-    })
 }
 
 fn times(k: &Kinetics) -> Result<Vec<f64>, Msg> {
@@ -683,20 +760,26 @@ fn run(k: &Kinetics, cancel: Cancel) -> Result<Checked<Course>, Msg> {
     if check > 1e-3 {
         return Err(Msg::new(
             "accuracy",
-            "Dos cálculos con distinta tolerancia no coinciden: el sistema es demasiado sensible para dar un resultado fiable.",
-            "Two calculations with different tolerances disagree: the system is too sensitive for a reliable result.",
+            "Dos cálculos con distinta tolerancia no coinciden. Ocurre en sistemas muy sensibles o cuando una especie queda miles de millones de veces por debajo de las demás.",
+            "Two calculations with different tolerances disagree. This happens in very sensitive systems or when a species stays billions of times below the others.",
         ));
     }
     t.truncate(rows);
     let mut warnings = Vec::new();
     let mut notes = Vec::new();
-    if let Some((at, i)) = a.exhausted {
-        let (s, t) = (&m.m.species[i], num::sig(at, 4));
-        warnings.push(Msg::new(
-            "exhausted",
-            format!("{s} se agota en t = {t} s. Con un orden menor que uno la ley de velocidad deja de valer ahí y la curva se corta."),
-            format!("{s} runs out at t = {t} s. With an order below one the rate law stops being valid there and the curve ends."),
-        ));
+    warnings.extend(a.exhausted.iter().map(|e| e.message(&m.m)));
+    if let Some(w) = mixed_units(&m.m) {
+        warnings.push(w);
+    }
+    for (i, s) in m.m.species.iter().enumerate() {
+        let reacts = m.m.paths.iter().any(|p| p.change.iter().any(|c| c.0 == i));
+        if !reacts && y0[i] == 0.0 {
+            warnings.push(Msg::new(
+                "order_species",
+                format!("{s} solo aparece en los órdenes y su concentración es cero. Revisa cómo está escrita o dale un valor."),
+                format!("{s} only appears in the orders and its concentration is zero. Check its spelling or give it a value."),
+            ));
+        }
     }
     // Conservación y concentraciones negativas.
     let laws = m.m.conserved();
@@ -704,9 +787,11 @@ fn run(k: &Kinetics, cancel: Cancel) -> Result<Checked<Course>, Msg> {
     let mut drift = 0.0f64;
     for l in &laws {
         let start = total(l, &y0);
+        // El total puede ser cero, como en [B] − [C]: se compara con lo que
+        // llega a haber de cada especie.
         let size: f64 = l
             .iter()
-            .zip(&y0)
+            .zip(&top)
             .map(|(a, b)| (a * b).abs())
             .sum::<f64>()
             .max(1e-300);
@@ -779,6 +864,40 @@ fn run(k: &Kinetics, cancel: Cancel) -> Result<Checked<Course>, Msg> {
         },
         warnings,
         notes,
+    ))
+}
+
+impl Exhausted {
+    pub fn message(&self, m: &Mechanism) -> Msg {
+        let (s, t) = (&m.species[self.species], num::sig(self.t, 4));
+        if self.stops {
+            Msg::new(
+                "exhausted",
+                format!("{s} se agota en t = {t} s mientras otra reacción la forma. Con un orden menor que uno la ley de velocidad deja de valer ahí y la curva se corta."),
+                format!("{s} runs out at t = {t} s while another reaction forms it. With an order below one the rate law stops being valid there and the curve ends."),
+            )
+        } else {
+            Msg::new(
+                "exhausted",
+                format!("{s} se agota en t = {t} s. Con un orden menor que uno la velocidad no se anula sola: desde ahí se toma como cero."),
+                format!("{s} runs out at t = {t} s. With an order below one the rate does not vanish by itself: from there it is taken as zero."),
+            )
+        }
+    }
+}
+
+/// Una constante usada con órdenes distintos no puede tener unidades únicas.
+fn mixed_units(m: &Mechanism) -> Option<Msg> {
+    let order = |p: &Path| p.orders.iter().map(|x| x.1).sum::<f64>();
+    let bad = m.constants.iter().find(|k| {
+        let mut all = m.paths.iter().filter(|p| p.constant == **k).map(order);
+        let first = all.next();
+        all.any(|n| first.is_some_and(|f| (f - n).abs() > 1e-9))
+    })?;
+    Some(Msg::new(
+        "mixed_units",
+        format!("{bad} se usa en reacciones de distinto orden: sus unidades no son las mismas en todas. Usa una constante para cada una."),
+        format!("{bad} is used in reactions of different order: its units are not the same in all of them. Use one constant for each."),
     ))
 }
 
@@ -877,6 +996,92 @@ mod tests {
         assert!((c.c[1][last] / 8.333360770334713e-14 - 1.0).abs() < 1e-5);
     }
 
+    fn case(text: &str, rates: &[(&str, f64)], y0: &[(&str, f64)], end: f64) -> Checked<Course> {
+        simulate(&system(text, rates, y0, end), &|| false)
+    }
+
+    /// Una ley de conservación con total cero no es una deriva.
+    #[test]
+    fn conserved_totals_may_be_zero() {
+        let r = case(
+            "A -> B + C ; k1\nB -> D ; k2",
+            &[("k1", 0.3), ("k2", 0.1)],
+            &[("A", 1.0)],
+            40.0,
+        );
+        assert_eq!(r.status, Status::Verified, "{:?}", r.warnings);
+        assert!(r.value.unwrap().drift < 1e-12);
+        let r = case(
+            "0 -> A + B ; k0\nA -> C ; k1",
+            &[("k0", 0.1), ("k1", 0.2)],
+            &[],
+            40.0,
+        );
+        assert_eq!(r.status, Status::Verified, "{:?}", r.warnings);
+    }
+
+    /// Tras agotarse A, lo que queda sigue reaccionando.
+    #[test]
+    fn exhausted_species_stop_reacting() {
+        let r = case(
+            "A -> B ; k0 ; A^0\nB -> C ; k1",
+            &[("k0", 0.1), ("k1", 0.2)],
+            &[("A", 1.0)],
+            30.0,
+        );
+        assert_eq!(r.warnings[0].code, "exhausted");
+        let c = r.value.unwrap();
+        assert_eq!(*c.t.last().unwrap(), 30.0);
+        let top = 0.5 * (1.0 - (-2.0f64).exp());
+        for (i, t) in c.t.iter().enumerate() {
+            let b = if *t < 10.0 {
+                0.5 * (1.0 - (-0.2 * t).exp())
+            } else {
+                top * (-0.2 * (t - 10.0)).exp()
+            };
+            assert!((c.c[0][i] - (1.0 - 0.1 * t).max(0.0)).abs() < 1e-7, "{t}");
+            assert!((c.c[1][i] - b).abs() < 1e-7, "{t}");
+        }
+        // Si otra reacción la forma, la ley de velocidad no basta.
+        let r = case(
+            "A -> B ; k0 ; A^0\nC -> A ; k1",
+            &[("k0", 0.1), ("k1", 0.001)],
+            &[("A", 1.0), ("C", 1.0)],
+            30.0,
+        );
+        assert_eq!(r.warnings[0].code, "exhausted");
+        assert!(*r.value.unwrap().t.last().unwrap() < 11.0);
+    }
+
+    /// Con producción continua, B se hace pequeña pero no se agota.
+    #[test]
+    fn small_is_not_exhausted() {
+        for (k1, k2) in [(1.0, 100.0), (0.1, 10.0)] {
+            let end = 5.0 / k1;
+            let r = case(
+                "A -> B ; k1\nB -> C ; k2 ; B^0.5",
+                &[("k1", k1), ("k2", k2)],
+                &[("A", 1.0)],
+                end,
+            );
+            assert_eq!(r.status, Status::Verified, "{:?}", r.warnings);
+            let c = r.value.unwrap();
+            let want = (k1 * (-5.0f64).exp() / k2).powi(2);
+            let b = *c.c[1].last().unwrap();
+            assert!((b / want - 1.0).abs() < 0.1, "{b} {want}");
+        }
+    }
+
+    #[test]
+    fn suspicious_mechanisms_are_reported() {
+        assert!(Mechanism::parse("A + B+C -> D ; k").is_err());
+        let v = [("A", 1.0)];
+        let r = case("A -> B ; k ; a^1", &[("k", 1.0)], &v, 1.0);
+        assert_eq!(r.warnings[0].code, "order_species");
+        let r = case("A -> B ; k\n2 A -> C ; k", &[("k", 1.0)], &v, 1.0);
+        assert_eq!(r.warnings[0].code, "mixed_units");
+    }
+
     #[test]
     fn reversible_and_custom_orders() {
         let k = system(
@@ -894,12 +1099,13 @@ mod tests {
             Mechanism::parse("Fe+2 + H2O2 -> Fe+3 ; k").unwrap().species[0],
             "Fe+2"
         );
-        // Orden cero: la curva se corta al agotarse.
+        // Orden cero: al agotarse, el consumo se detiene.
         let k = system("A -> B ; k ; A^0", &[("k", 0.1)], &[("A", 1.0)], 20.0);
         let r = simulate(&k, &|| false);
         assert_eq!(r.warnings[0].code, "exhausted");
         let c = r.value.unwrap();
-        assert!((c.t.last().unwrap() - 10.0).abs() < 0.1);
+        assert_eq!(*c.t.last().unwrap(), 20.0);
+        assert!((c.c[1].last().unwrap() - 1.0).abs() < 1e-9);
         assert!((c.c[0][30] - (1.0 - 0.1 * c.t[30])).abs() < 1e-9);
     }
 

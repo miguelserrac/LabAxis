@@ -32,6 +32,8 @@ pub struct Fit {
     pub converged: bool,
     /// Parámetros que han quedado en uno de sus límites.
     pub at_limit: Vec<bool>,
+    /// Parámetros que solo pueden ser positivos.
+    pub positive: Vec<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,7 +135,14 @@ pub fn fit(
                     .map(|a| if blocked[a] { 0.0 } else { g[a] / d[a].sqrt() })
                     .collect();
                 lu.solve(&mut x);
-                let mut t: Vec<f64> = (0..n).map(|a| u[a] + x[a] / d[a].sqrt()).collect();
+                // Un parámetro en logaritmo no cambia más de diez veces por paso:
+                // más lejos la aproximación lineal no dice nada.
+                let far = (0..n)
+                    .filter(|a| params[*a].log)
+                    .map(|a| (x[a] / d[a].sqrt()).abs())
+                    .fold(0.0, f64::max);
+                let cut = (std::f64::consts::LN_10 / far).min(1.0);
+                let mut t: Vec<f64> = (0..n).map(|a| u[a] + cut * x[a] / d[a].sqrt()).collect();
                 clamp(&mut t);
                 let step = (0..n)
                     .map(|a| (t[a] - u[a]).abs() / (u[a].abs() + steps[a].abs()))
@@ -213,7 +222,7 @@ pub fn fit(
         }
     }
     let t = student(0.975, dof as f64);
-    let at_limit = values
+    let at_limit: Vec<bool> = values
         .iter()
         .zip(params)
         .map(|(v, p)| {
@@ -221,7 +230,14 @@ pub fn fit(
             near(p.min) || near(p.max)
         })
         .collect();
+    // Un paso diminuto no basta: en un mínimo el gradiente es ortogonal a los
+    // residuos, o ya no mueve ningún parámetro.
+    let settled = (0..n).filter(|a| !at_limit[*a] && d[*a] > 0.0).all(|a| {
+        let g = dot(&j[a], &r).abs() / d[a];
+        g <= 1e-3 * s.sqrt() || g / d[a] <= 1e-6 * natural[a].abs()
+    });
     Ok(Fit {
+        positive: params.iter().map(|p| p.log).collect(),
         half: errors.iter().map(|e| e * t).collect(),
         values,
         errors,
@@ -231,7 +247,7 @@ pub fn fit(
         dof,
         condition,
         iterations,
-        converged,
+        converged: converged && settled,
         at_limit,
     })
 }

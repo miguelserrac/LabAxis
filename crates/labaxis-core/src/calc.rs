@@ -119,6 +119,13 @@ pub fn run(c: &CalcSection) -> Checked<CalcResult> {
 }
 
 fn reaction_yield(c: &CalcSection) -> Result<YieldResult, Msg> {
+    if c.obtained.is_some_and(|o| !(o >= 0.0 && o.is_finite())) {
+        return Err(Msg::new(
+            "obtained",
+            "La masa obtenida no puede ser negativa.",
+            "The mass obtained cannot be negative.",
+        ));
+    }
     let eq = balance(&Equation::parse(&c.equation)?, false)?;
     let mass = |n: &str| Formula::parse(n)?.mass(&weight);
     let mut moles = Vec::new();
@@ -368,6 +375,28 @@ mod tests {
         };
         assert!(y.rows[1].limiting && y.rows[0].moles == Some(0.5));
         assert_eq!(y.rows[2].moles, Some(1.0));
+    }
+
+    #[test]
+    fn impossible_amounts_are_refused() {
+        let mut c = CalcSection {
+            kind: CalcKind::Yield,
+            equation: "N2 + H2 -> NH3".into(),
+            quantities: vec![Quantity {
+                amount: Some(Amount::Moles(1.0)),
+            }],
+            obtained: Some(-20.0),
+            ..Default::default()
+        };
+        assert_eq!(run(&c).warnings[0].code, "obtained");
+        c.kind = CalcKind::Solution;
+        c.preparation.formula = "HCl".into();
+        c.preparation.liquid = true;
+        c.preparation.density = 1190.0;
+        assert_eq!(run(&c).warnings[0].code, "density");
+        c.preparation.density = 1.19;
+        c.preparation.molarity = 1e308;
+        assert!(run(&c).value.is_none());
     }
 
     #[test]

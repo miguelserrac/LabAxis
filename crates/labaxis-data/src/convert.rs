@@ -72,7 +72,7 @@ pub fn composition(name: &str, ligands: &BTreeMap<String, Ligand>) -> Result<For
     for k in keys {
         t = t.replace(k.as_str(), &format!("({})", ligands[k].formula));
     }
-    Formula::parse(&t).map_err(|e| format!("{name}: {}", e.es))
+    Formula::from_database(&t).map_err(|e| format!("{name}: {}", e.es))
 }
 
 fn species_list(s: &str) -> Vec<(f64, String)> {
@@ -502,7 +502,7 @@ pub fn nbs(csv: &str) -> String {
             .trim()
             .to_owned();
         // Solo entran las que el propio programa sabe interpretar.
-        if Formula::parse(&formula).is_err() {
+        if Formula::from_database(&formula).is_err() {
             continue;
         }
         let v = |i: usize| -> String {
@@ -535,7 +535,7 @@ pub fn nbs(csv: &str) -> String {
     // Entropía de cada elemento en su estado de referencia, por átomo.
     let mut reference: HashMap<String, f64> = HashMap::new();
     for (_, formula, v) in &kept {
-        let Ok(f) = Formula::parse(formula) else {
+        let Ok(f) = Formula::from_database(formula) else {
             continue;
         };
         if f.charge == 0 && f.atoms.len() == 1 && num(&v[0]) == Some(0.0) && num(&v[1]) == Some(0.0)
@@ -546,7 +546,7 @@ pub fn nbs(csv: &str) -> String {
         }
     }
     for (line, formula, v) in &kept {
-        let mismatch = Formula::parse(formula)
+        let mismatch = Formula::from_database(formula)
             .ok()
             .and_then(|f| gibbs_mismatch(&f, num(&v[0])?, num(&v[1])?, num(&v[2])?, &reference));
         out.push_str(line);

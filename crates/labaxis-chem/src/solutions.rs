@@ -4,8 +4,14 @@ use crate::Msg;
 use serde::{Deserialize, Serialize};
 
 fn positive(x: f64, es: &str, en: &str) -> Result<f64, Msg> {
-    if x.is_finite() && x > 0.0 {
+    if x > 0.0 && x < 1e12 {
         Ok(x)
+    } else if x >= 1e12 {
+        Err(Msg::new(
+            "value",
+            format!("{es} es demasiado grande: revisa las unidades."),
+            format!("{en} is too large: check the units."),
+        ))
     } else {
         Err(Msg::new(
             "value",
@@ -72,6 +78,14 @@ pub fn from_stock(
 ) -> Result<FromStock, Msg> {
     positive(molar_mass, "La masa molar", "The molar mass")?;
     positive(density, "La densidad", "The density")?;
+    // El osmio, el elemento más denso, no llega a 23 g/mL.
+    if density > 23.0 {
+        return Err(Msg::new(
+            "density",
+            "La densidad va en g/mL y ninguna sustancia pasa de 23. Si la tienes en g/L o kg/m³, divídela entre 1000.",
+            "The density is in g/mL and no substance exceeds 23. If yours is in g/L or kg/m³, divide it by 1000.",
+        ));
+    }
     fraction(mass_fraction)?;
     let stock = 1000.0 * density * mass_fraction / molar_mass;
     let v = dilution(stock, molarity, litres)?;

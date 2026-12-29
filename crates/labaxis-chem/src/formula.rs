@@ -34,8 +34,30 @@ impl<F: Fn(&str) -> Option<f64>> Weights for F {
     }
 }
 
+/// Longitud y paréntesis anidados que admite una fórmula.
+const MAX_CHARS: usize = 400;
+const MAX_DEPTH: usize = 30;
+
 impl Formula {
+    /// Fórmula escrita por una persona: lo ambiguo es un error.
     pub fn parse(text: &str) -> Result<Formula, Msg> {
+        Formula::read(text, true)
+    }
+
+    /// Fórmula de una base de datos, donde `Mg2Si3O7.5OH` lleva un subíndice
+    /// decimal y no hay otra lectura.
+    pub fn from_database(text: &str) -> Result<Formula, Msg> {
+        Formula::read(text, false)
+    }
+
+    fn read(text: &str, strict: bool) -> Result<Formula, Msg> {
+        if text.chars().count() > MAX_CHARS {
+            return Err(Msg::new(
+                "formula",
+                "La fórmula es demasiado larga.",
+                "The formula is too long.",
+            ));
+        }
         let (body, charge) = split_charge(text)?;
         if body.is_empty() && charge != 0 {
             return Ok(Formula::electron(charge));
@@ -44,15 +66,16 @@ impl Formula {
             return Ok(Formula::electron(-1));
         }
         let mut atoms = BTreeMap::new();
-        for part in parts(&body) {
-            let (k, rest) = leading_number(&part);
+        for part in parts(&body, strict)? {
+            let (k, rest) = leading_number(&part)?;
             let mut p = Parser {
                 s: rest.chars().collect(),
                 at: 0,
+                depth: 0,
             };
             let group = p.group(None)?;
             for (e, n) in group {
-                *atoms.entry(e).or_insert(0.0) += n * k.unwrap_or(1.0);
+                *atoms.entry(e).or_insert(0.0) += n * k;
             }
         }
         if atoms.is_empty() {
@@ -91,6 +114,13 @@ impl Formula {
         let mut m = 0.0;
         for (e, n) in &self.atoms {
             let a = w.weight(e).ok_or_else(|| {
+                if e == "D" {
+                    return Msg::new(
+                        "no_weight",
+                        "La tabla de la CIAAW da pesos de elementos, no de isótopos: el deuterio (D) no está.",
+                        "The CIAAW table gives weights of elements, not isotopes: deuterium (D) is not in it.",
+                    );
+                }
                 Msg::new(
                     "no_weight",
                     format!("{e} no tiene peso atómico estándar: no hay isótopos estables."),
@@ -113,38 +143,84 @@ impl Formula {
     }
 }
 
-/// Trozos de una fórmula con hidrato. `CuSO4.5H2O` es un hidrato, y en
-/// `Mg2Si3O7.5OH`, `Cl.3` o `·2.67H2O` el punto es decimal.
-fn parts(body: &str) -> Vec<String> {
+/// Trozos de una fórmula con hidrato. `CuSO4.5H2O` y `CaSO4.0.5H2O` son
+/// hidratos; en `Fe0.95O`, `Cl.3` o `·2.67H2O` el punto es decimal. `CaCl2.2NH4Cl`
+/// se puede leer de las dos formas: con `strict` es un error.
+fn parts(body: &str, strict: bool) -> Result<Vec<String>, Msg> {
     let c: Vec<char> = body.chars().collect();
     let mut out = vec![String::new()];
+    let digits = |from: usize| c[from..].iter().take_while(|x| x.is_ascii_digit()).count();
+    let solvent = |from: usize| {
+        let rest: String = c[from..].iter().take(3).collect();
+        matches!(rest.as_str(), "H2O" | "NH3" | "D2O")
+    };
     for i in 0..c.len() {
         let strong = matches!(c[i], '·' | '•' | '*' | ':' | '⋅');
-        let digits = c[i + 1..].iter().take_while(|x| x.is_ascii_digit()).count();
-        let rest: String = c[i + 1 + digits..].iter().take(3).collect();
         let last = out.last().map(String::as_str).unwrap_or("");
         let count = out.len() > 1 && !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit());
-        let decimal = digits > 0 && (count || !matches!(rest.as_str(), "H2O" | "NH3" | "D2O"));
-        if strong || (c[i] == '.' && !decimal) {
+        let mut split = strong;
+        if c[i] == '.' && !count {
+            let n = digits(i + 1);
+            let end = i + 1 + n;
+            let more = (n > 0 && c.get(end) == Some(&'.')).then(|| digits(end + 1));
+            let before = last.trim_end_matches(|x: char| x.is_ascii_digit());
+            let zero = &last[before.len()..] == "0";
+            let group = c
+                .get(end)
+                .is_some_and(|x| x.is_ascii_uppercase() || "([{".contains(*x));
+            split = n == 0 || solvent(end) || more.is_some_and(|m| m > 0 && solvent(end + 1 + m));
+            if strict && !split && (more.is_some() || n == 1 && group && !zero) {
+                let head: String = c[..i].iter().collect();
+                let tail: String = c[i + 1..].iter().collect();
+                return Err(Msg::new(
+                    "dot",
+                    format!("El punto de «{head}.{tail}» puede ser decimal o separar dos fórmulas. Escribe {head}·{tail} si las separa, o dos decimales si es un subíndice."),
+                    format!("The dot in \"{head}.{tail}\" may be a decimal point or join two formulas. Write {head}·{tail} if it joins them, or two decimals if it is a subscript."),
+                ));
+            }
+        }
+        if split {
             out.push(String::new());
         } else if let Some(o) = out.last_mut() {
             o.push(c[i]);
         }
     }
     out.retain(|p| !p.is_empty());
-    out
+    Ok(out)
 }
 
-fn leading_number(s: &str) -> (Option<f64>, &str) {
+/// Coeficiente de un trozo y su fórmula.
+fn leading_number(s: &str) -> Result<(f64, &str), Msg> {
     let end = s
         .find(|c: char| !c.is_ascii_digit() && c != '.')
         .unwrap_or(s.len());
-    (s[..end].parse().ok(), &s[end..])
+    if end == 0 {
+        return Ok((1.0, s));
+    }
+    let k = s[..end]
+        .parse()
+        .ok()
+        .filter(|k: &f64| *k > 0.0 && k.is_finite());
+    match k {
+        Some(k) if end < s.len() => Ok((k, &s[end..])),
+        _ => Err(Msg::new(
+            "formula",
+            format!(
+                "No se entiende el número «{}» de la fórmula.",
+                &s[..end.min(20)]
+            ),
+            format!(
+                "Cannot read the number \"{}\" in the formula.",
+                &s[..end.min(20)]
+            ),
+        )),
+    }
 }
 
 struct Parser {
     s: Vec<char>,
     at: usize,
+    depth: usize,
 }
 
 impl Parser {
@@ -186,11 +262,21 @@ impl Parser {
             let inner = match c {
                 '(' | '[' | '{' => {
                     self.at += 1;
-                    self.group(Some(match c {
+                    self.depth += 1;
+                    if self.depth > MAX_DEPTH {
+                        return Err(Msg::new(
+                            "formula",
+                            "La fórmula tiene demasiados paréntesis anidados.",
+                            "The formula has too many nested brackets.",
+                        ));
+                    }
+                    let inner = self.group(Some(match c {
                         '(' => ')',
                         '[' => ']',
                         _ => '}',
-                    }))?
+                    }))?;
+                    self.depth -= 1;
+                    inner
                 }
                 'A'..='Z' => {
                     let two: String = self.s[self.at..].iter().take(2).collect();
@@ -311,8 +397,20 @@ fn split_charge(text: &str) -> Result<(String, i32), Msg> {
     let digits = &body[letters.len()..];
     let single = SYMBOLS.contains(&letters);
     let nonmetal = matches!(letters, "I" | "N" | "Br" | "Cl");
+    // Nadie escribe la carga 1 ni el subíndice 1, y pocas pasan de 4.
+    let unlikely =
+        digits.len() == 2 && digits.starts_with('1') || !digits.ends_with(['2', '3', '4']);
+    let organic = letters.ends_with('H') && letters.contains('C');
+    if digits.len() == 2 && organic && !unlikely {
+        return Err(Msg::new(
+            "charge",
+            format!("No se sabe si la última cifra de «{t}» es un subíndice o la carga. Sepárala con ^, como en C6H22^+ o C6H2^2+."),
+            format!("The last digit of \"{t}\" may be a subscript or the charge. Separate it with ^, as in C6H22^+ or C6H2^2+."),
+        ));
+    }
     let as_charge = match digits.len() {
         0 => 0,
+        2.. if unlikely => 0,
         // Un catión de un solo elemento, o S2-, lleva la carga; I3- y N3- no.
         1 if single && (tail == "+" || !nonmetal) => 1,
         1 => 0,
@@ -408,9 +506,10 @@ mod tests {
         assert_eq!(f("CuSO4*5 H2O").count("H"), 10.0);
         assert_eq!(f("Ca3(PO4)2").count("O"), 8.0);
         assert_eq!(f("[Co(NH3)6]Cl3").count("H"), 18.0);
-        assert_eq!(f("Mg2Si3O7.5OH:3H2O").count("O"), 11.5);
+        let data = |s| Formula::from_database(s).unwrap();
+        assert_eq!(data("Mg2Si3O7.5OH:3H2O").count("O"), 11.5);
         assert_eq!(f("CdSO4:2.67H2O").count("H"), 5.34);
-        assert!((f("Fe(OH)2.7Cl.3").count("Cl") - 0.3).abs() < 1e-12);
+        assert!((data("Fe(OH)2.7Cl.3").count("Cl") - 0.3).abs() < 1e-12);
         for s in ["SO4-2", "SO4^2-", "SO42-", "SO₄²⁻", "SO4--", "SO4^-2"] {
             assert_eq!((f(s).charge, f(s).count("O")), (-2, 4.0), "{s}");
         }
@@ -425,8 +524,39 @@ mod tests {
         assert_eq!((f("PO43-").charge, f("PO43-").count("O")), (-3, 4.0));
     }
 
+    /// Un punto o una cifra que se pueden leer de dos formas no se adivinan.
+    #[test]
+    fn ambiguous_dots_and_charges() {
+        assert_eq!(f("CaSO4.0.5H2O"), f("CaSO4·0.5H2O"));
+        assert_eq!(f("CdSO4.2.67H2O"), f("CdSO4·2.67H2O"));
+        assert_eq!(f("KCl.MgCl2.6H2O").count("H"), 12.0);
+        assert_eq!(f("Fe0.95O").count("Fe"), 0.95);
+        assert_eq!(f("La1.85Sr0.15CuO4").count("La"), 1.85);
+        assert_eq!(f("CaCl2·2NH4Cl").count("Cl"), 4.0);
+        for s in ["ZnCl2.2NH4Cl", "CaCl2.2C2H5OH", "NaCl.2KCl"] {
+            assert_eq!(Formula::parse(s).unwrap_err().code, "dot", "{s}");
+        }
+        assert_eq!((f("C12H12+").charge, f("C12H12+").count("H")), (1, 12.0));
+        assert_eq!(
+            (f("C10H15O10-").charge, f("C10H15O10-").count("O")),
+            (-1, 10.0)
+        );
+        assert_eq!(
+            (f("Fe(CN)64-").charge, f("Fe(CN)64-").count("C")),
+            (-4, 6.0)
+        );
+        assert_eq!((f("S2O32-").charge, f("S2O32-").count("O")), (-2, 3.0));
+        assert_eq!(Formula::parse("C6H22+").unwrap_err().code, "charge");
+        assert_eq!(f("C6H22^+").count("H"), 22.0);
+    }
+
     #[test]
     fn rejects_what_is_not_a_formula() {
+        let deep = "(".repeat(100_000);
+        let long = "1".repeat(300);
+        for s in ["CuSO4·5.5.5H2O", "0H2O", "5", &deep, &deep[..200], &long] {
+            assert!(Formula::parse(s).is_err());
+        }
         for s in ["", "Xx2", "Cu(SO4", "CuSO4)", "cu", "Na%", "CO-2-3", "H0"] {
             assert!(Formula::parse(s).is_err(), "{s}");
         }

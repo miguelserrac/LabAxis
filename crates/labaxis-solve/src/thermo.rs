@@ -172,6 +172,7 @@ fn run(text: &str) -> Result<Checked<Reaction>, Msg> {
         log_k: None,
     };
     let (mut odd, mut unchecked) = (Vec::new(), Vec::new());
+    let mut split: Vec<&str> = Vec::new();
     for (side, k) in [(&eq.left, -1.0), (&eq.right, 1.0)] {
         for t in side.iter() {
             let c = k * t.coeff;
@@ -197,6 +198,10 @@ fn run(text: &str) -> Result<Checked<Reaction>, Msg> {
             v.ds = add(v.ds, s.entropy);
             v.dcp = add(v.dcp, s.cp);
             let label = format!("{}({})", s.formula, s.state);
+            // «ai»: los valores son los de los iones ya separados.
+            if s.state.starts_with("ai") && labaxis_data::charge(s.formula) == 0 {
+                split.push(s.formula);
+            }
             if s.suspicious() {
                 odd.push(label);
             } else if s.mismatch.is_none() {
@@ -228,6 +233,14 @@ fn run(text: &str) -> Result<Checked<Reaction>, Msg> {
                 "suspicious",
                 format!("En las tablas NBS digitalizadas, ΔfH°, ΔfG° y S° de {} no concuerdan entre sí: alguna cifra puede estar mal.", odd.join(", ")),
                 format!("In the digitised NBS tables, ΔfH°, ΔfG° and S° of {} disagree with each other: some figure may be wrong.", odd.join(", ")),
+            ));
+        }
+        if !split.is_empty() {
+            let list = split.join(", ");
+            w.push(Msg::new(
+                "ionised",
+                format!("En las tablas NBS, {list} en disolución son sus iones ya separados. No sirve para calcular su constante de disociación."),
+                format!("In the NBS tables, dissolved {list} stands for its separated ions. It cannot be used to compute its dissociation constant."),
             ));
         }
         if !unchecked.is_empty() {
@@ -543,6 +556,18 @@ mod tests {
         assert_eq!(
             fit_temperatures(&t[..2], &k[..2], false).status,
             Status::NoSolution
+        );
+    }
+
+    #[test]
+    fn dissolved_strong_acids_are_their_ions() {
+        let r = reaction("H2SO4(aq) -> 2 H+ + SO4-2");
+        assert_eq!(r.warnings[0].code, "ionised");
+        let r = reaction("CH3COOH(ao) -> CH3COO- + H+");
+        assert!(
+            r.warnings.iter().all(|w| w.code != "ionised"),
+            "{:?}",
+            r.warnings
         );
     }
 }

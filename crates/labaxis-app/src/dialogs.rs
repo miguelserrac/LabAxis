@@ -330,6 +330,14 @@ impl App {
                 "The graphics card change applies after a restart.",
             ),
         );
+        ui.add_space(4.0);
+        let label = l.t(
+            "Acerca de LabAxis y licencias",
+            "About LabAxis and licences",
+        );
+        if Btn::new(label).show(ui).clicked() {
+            return Next::Keep(Dialog::About(false));
+        }
         match footer(ui, l.t("Cerrar", "Close"), "", true) {
             (true, _) => Next::Close,
             _ => Next::Keep(Dialog::Settings),

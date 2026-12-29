@@ -248,8 +248,9 @@ fn dialogs_open_and_close() {
         w.key(Key::Escape, Modifiers::NONE);
         assert!(w.app.dialog.is_none());
     }
-    w.app.exec(Cmd::About);
+    w.app.exec(Cmd::Settings);
     w.settle();
+    w.click("Acerca de LabAxis y licencias");
     w.click("Licencias de terceros");
     assert!(w.app.dialog.is_some());
 }
