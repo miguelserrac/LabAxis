@@ -9,6 +9,7 @@ pub mod kinetics;
 pub mod pourbaix;
 pub mod report;
 pub mod system;
+pub mod thermo;
 pub mod titration;
 
 #[cfg(test)]

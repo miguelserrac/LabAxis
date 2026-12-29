@@ -152,6 +152,71 @@ fn at_temperature(log_k: f64, dh: Option<f64>, analytic: Option<[f64; 5]>, celsi
     }
 }
 
+/// log K y ΔH° de una ecuación cualquiera a 25 °C, combinando las constantes de
+/// la base. `None` si alguna especie no está o no se puede llegar a los
+/// productos sin un equilibrio redox. ΔH° falta si falta en alguna constante.
+pub fn combine(eq: &Equation) -> Option<(f64, Option<f64>, Vec<Constant>)> {
+    let s = System::default();
+    let mut b = Builder {
+        s: &s,
+        b: base(),
+        constants: Vec::new(),
+        used: HashMap::new(),
+        custom: Vec::new(),
+        masters: Vec::new(),
+    };
+    let mut sum = Expr::default();
+    let mut dh = Some(0.0);
+    for (side, k) in [(&eq.right, 1.0), (&eq.left, -1.0)] {
+        for t in side.iter() {
+            let k = k * t.coeff;
+            let name = t.name.as_str();
+            let bare = ["(aq)", "(l)"]
+                .iter()
+                .find_map(|x| name.strip_suffix(x))
+                .unwrap_or(name);
+            let part = match b.formation(bare) {
+                _ if bare == "e-" => Expr::one("e-"),
+                Some(e) => e,
+                None => {
+                    let r = b.b.phase(name)?;
+                    b.expr(r)
+                }
+            };
+            for i in &part.refs {
+                let c = &b.constants[*i];
+                let sign = if matches!(c.kind, Kind::Solid | Kind::Gas) {
+                    -1.0
+                } else {
+                    1.0
+                };
+                dh = dh.zip(c.delta_h).map(|(a, h)| a + sign * k * h);
+            }
+            sum.add(&part, k);
+        }
+    }
+    sum.nu.retain(|_, v| v.abs() > 1e-9);
+    // Lo que quede son estados de oxidación del mismo elemento: se unen con los
+    // pares de la base.
+    for _ in 0..20 {
+        let found = sum.nu.keys().find_map(|n| {
+            let r = b.b.species(n).filter(|r| r.kind == Kind::Couple)?;
+            Some((n.clone(), r))
+        });
+        let Some((n, r)) = found else { break };
+        let v = sum.nu.remove(&n)?;
+        let part = b.expr(r);
+        dh = dh.zip(r.delta_h).map(|(a, h)| a + v * h);
+        sum.add(&part, v);
+        sum.nu.retain(|_, v| v.abs() > 1e-9);
+    }
+    if !sum.nu.is_empty() {
+        return None;
+    }
+    let used: Vec<Constant> = sum.refs.iter().map(|i| b.constants[*i].clone()).collect();
+    Some((sum.log_k, dh, used))
+}
+
 /// log10 K de una reacción de la base a la temperatura dada.
 pub fn constant_at(r: &Reaction, celsius: f64) -> f64 {
     at_temperature(r.log_k, r.delta_h, r.analytic, celsius)
