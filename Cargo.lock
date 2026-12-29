@@ -77,6 +77,16 @@ name = "labaxis-numeric"
 version = "0.1.0"
 
 [[package]]
+name = "labaxis-solve"
+version = "0.1.0"
+dependencies = [
+ "labaxis-chem",
+ "labaxis-data",
+ "labaxis-numeric",
+ "serde",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"

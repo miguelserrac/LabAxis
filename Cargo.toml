@@ -14,6 +14,8 @@ categories = ["science", "visualization", "mathematics"]
 
 [workspace.dependencies]
 labaxis-chem = { path = "crates/labaxis-chem" }
+labaxis-data = { path = "crates/labaxis-data" }
+labaxis-numeric = { path = "crates/labaxis-numeric" }
 
 
 sha2 = "0.10"

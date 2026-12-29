@@ -1,0 +1,20 @@
+[package]
+name = "labaxis-solve"
+description = "LabAxis: equilibrios, diagramas, valoraciones, cinética y termoquímica"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+labaxis-chem.workspace = true
+labaxis-data.workspace = true
+labaxis-numeric.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

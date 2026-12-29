@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  # Las tablas compiladas deben ser exactamente las que genera el conversor.
+  data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run -p labaxis-data --bin labaxis-convert -- --check
+      - run: cargo test -p labaxis-data
+
+  # Los valores de referencia deben salir del PHREEQC y del commit indicados.
+  phreeqc:
+    runs-on: ubuntu-latest
+    env:
+      PHREEQC_COMMIT: ad051df9e511c5d3636386b4cf19fa0f8dd1903d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@v4
+        with:
+          repository: usgs-coupled/phreeqc3
+          ref: ${{ env.PHREEQC_COMMIT }}
+          path: target/phreeqc3
+      - run: cmp data/minteq/minteq.v4.dat target/phreeqc3/database/minteq.v4.dat
+      - run: |
+          cmake -S target/phreeqc3 -B target/phreeqc -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build target/phreeqc -j 4 --target phreeqc
+      - run: |
+          exe=$(find target/phreeqc -type f -name phreeqc -perm -u+x | head -1)
+          cargo run -p labaxis-solve --example phreeqc -- "$exe" --check
+      - run: cargo test -p labaxis-solve --test phreeqc -- --nocapture
