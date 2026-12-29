@@ -196,11 +196,28 @@ pub fn section(ui: &mut Ui, text: &str) {
     heading(ui, text);
 }
 
+/// Mayúsculas que respetan los símbolos y las unidades: `pH`, `(mol/L)`.
+fn capitals(text: &str) -> String {
+    let mut inside = false;
+    let word = |w: &str| {
+        inside |= w.starts_with('(');
+        let symbol = w.chars().skip(1).any(char::is_uppercase);
+        let out = if inside || symbol {
+            w.into()
+        } else {
+            w.to_uppercase()
+        };
+        inside &= !w.ends_with(')');
+        out
+    };
+    text.split(' ').map(word).collect::<Vec<_>>().join(" ")
+}
+
 /// Título de sección sin margen superior.
 pub fn heading(ui: &mut Ui, text: &str) {
     let t = Tokens::of(ui);
     ui.label(
-        RichText::new(text.to_uppercase())
+        RichText::new(capitals(text))
             .font(theme::strong(10.5))
             .color(t.text2)
             .extra_letter_spacing(0.6),
@@ -468,4 +485,16 @@ pub fn empty(ui: &mut Ui, text: &str) {
     ui.add_space(10.0);
     ui.vertical_centered(|ui| ui.label(RichText::new(text).color(t.muted)));
     ui.add_space(6.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::capitals;
+
+    #[test]
+    fn symbols_keep_their_case() {
+        assert_eq!(capitals("Valorante (mol/L)"), "VALORANTE (mol/L)");
+        assert_eq!(capitals("pH"), "pH");
+        assert_eq!(capitals("Ajuste de ΔH° y ΔS°"), "AJUSTE DE ΔH° Y ΔS°");
+    }
 }

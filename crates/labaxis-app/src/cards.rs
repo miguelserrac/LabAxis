@@ -156,7 +156,7 @@ pub fn column(name: &str) -> String {
     let stem = stem.replace('_', " ");
     let symbol = ["pH", "pe", "log", "pK"]
         .iter()
-        .any(|p| stem.starts_with(p) && stem.len() < 8);
+        .any(|p| stem.split(' ').next() == Some(p) || stem.starts_with(p) && stem.len() < 8);
     let mut c = stem.chars();
     match c.next() {
         Some(f) if !symbol && stem.len() > 2 => {

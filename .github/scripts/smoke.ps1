@@ -164,7 +164,7 @@ try {
       }
     }
   } finally { if (-not $b.HasExited) { $b.Kill() } }
-  Assert (($answers -join ' ') -match '249\.68') "Respuesta inesperada del puente: $answers"
+  Assert (($answers -join ' ') -match '249\.677') "Respuesta inesperada del puente: $answers"
 
   $report += '{0,-34} {1,6:N1} MB' -f 'LabAxis.exe', ((Get-Item $Exe).Length / 1MB)
   $report += '{0,-34} {1,6:N1} MB' -f 'labaxis-mcp.exe', ((Get-Item $bridge).Length / 1MB)

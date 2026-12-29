@@ -79,7 +79,7 @@ fn describe(x: &CalcResult) -> (Value, String) {
         CalcResult::Mass(m) => (
             json!({
                 "formula": m.formula,
-                "molar_mass_g_mol": m.molar_mass,
+                "molar_mass_g_mol": num(m.molar_mass),
                 "charge": m.charge,
                 "atomic_weights": "CIAAW abridged standard atomic weights (2024)",
                 "elements": m.elements.iter()
